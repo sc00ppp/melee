@@ -57,19 +57,29 @@ StageCallbacks grPu_803E6800[] = {
       0x80000000 }
 };
 
-StageData grPu_803E6A3C = { 0x11,
-                            grPu_803E6800,
-                            "/GrPu.dat",
-                            grPura_80211D00,
-                            grPura_80211CFC,
-                            grPura_80211DD8,
-                            grPura_80211DDC,
-                            grPura_80211E00,
-                            grPura_802130C0,
-                            grPura_802130C8,
-                            1,
-                            0,
-                            0 };
+static struct {
+    StageData stage_data;
+    char osr_format[36];
+    char osr_file[12];
+} grPu_803E6A3C = {
+    {
+        0x11,
+        grPu_803E6800,
+        "/GrPu.dat",
+        grPura_80211D00,
+        grPura_80211CFC,
+        grPura_80211DD8,
+        grPura_80211DDC,
+        grPura_80211E00,
+        grPura_802130C0,
+        grPura_802130C8,
+        1,
+        0,
+        0,
+    },
+    "%s:%d: couldn t get gobj(id=%d)\n",
+    "grpura.c",
+};
 
 GXColor grPu_803E6AA0[] = {
     { 0x00, 0x00, 0x00, 0xFF }, { 0x00, 0x00, 0x50, 0xFF },
@@ -146,7 +156,7 @@ HSD_GObj* grPura_80211E08(int gobj_id)
     if (gobj != NULL) {
         Ground_SetupStageCallbacks(gobj, callbacks);
     } else {
-        OSReport("%s:%d: couldn t get gobj(id=%d)\n", "grpura.c", 0x108,
+        OSReport(grPu_803E6A3C.osr_format, grPu_803E6A3C.osr_file, 0x108,
                  gobj_id);
     }
 
