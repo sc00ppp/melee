@@ -44,6 +44,7 @@
 
 int grCn_803E1D80[3] = { 0, 0, 0 };
 int grCn_803E2190[5] = { 0, 0, 1, 2, 5 };
+static u32 grCn_803E1D9C[10];
 
 int grCn_804D466C = -1;
 
@@ -462,6 +463,36 @@ StageCallbacks grCn_803E1D8C[19] = {
       grCorneria_801DE8E0, 0 },
 };
 
+static struct {
+    StageData stage_data;
+    char osr_format[36];
+} grCn_803E1D68 = {
+    {
+        CORNERIA,
+        grCn_803E1D8C,
+        "/GrCn.dat",
+        (void(*)(void))grCorneria_801DD508,
+        (void(*)(int))grCorneria_801DD654,
+        (void(*)(void))grCorneria_801DD654,
+        (void(*)(void))grCorneria_801DD658,
+        (bool(*)(void))grCorneria_801DD64C,
+        (DynamicsDesc*(*)(enum_t))grCorneria_801DD654,
+        (bool(*)(Vec3*, int, HSD_JObj*))grCorneria_801DD654,
+        1,
+        0,
+        0,
+    },
+    "%s:%d: couldn t get gobj(id=%d)\n",
+};
+
+static char grCn_803E1DC8[0x2C] = {
+    0x67, 0x72, 0x63, 0x6E, 0x2E, 0x63, 0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,
+};
+
 #pragma push
 #pragma dont_inline on
 HSD_GObj* grCorneria_801DD534(int arg0)
@@ -486,7 +517,7 @@ HSD_GObj* grCorneria_801DD534(int arg0)
             HSD_GObj_SetupProc(gobj, callbacks->callback2, 4);
         }
     } else {
-        OSReport("%s:%d: couldn t get gobj(id=%d)\n", __FILE__, 0x26A, arg0);
+        OSReport(grCn_803E1D68.osr_format, grCn_803E1DC8, 0x26A, arg0);
     }
 
     return gobj;
