@@ -8,9 +8,12 @@
 #include "gr/grzakogenerator.h"
 #include "gr/inlines.h"
 #include "gr/stage.h"
+#include "gr/types.h"
 #include "it/it_26B1.h"
 #include "lb/lb_00B0.h"
 #include "lb/lblanguage.h"
+
+static S16Vec3 grHr_804D4998 = { 0, 10, 0 };
 
 f32 grHr_804D6AD8;
 int grHr_804D6ADC;
@@ -40,6 +43,30 @@ StageCallbacks grHr_803E8140[11] = {
       grHomeRun_8021E494, 0 },
     { grHomeRun_8021CB20, grHomeRun_8021D678, grHomeRun_8021D680,
       grHomeRun_8021DEB0, 0xC0000000 },
+};
+
+static struct {
+    StageData stage_data;
+    char osr_format[36];
+    char osr_file[12];
+} grHr_803E821C = {
+    {
+        HOMERUN,
+        grHr_803E8140,
+        "/GrHr",
+        grHomeRun_8021C754,
+        grHomeRun_8021C750,
+        grHomeRun_8021C7FC,
+        grHomeRun_8021C800,
+        grHomeRun_8021C824,
+        grHomeRun_8021EEB4,
+        grHomeRun_8021EEBC,
+        1,
+        &grHr_804D4998,
+        1,
+    },
+    "%s:%d: couldn t get gobj(id=%d)\n",
+    "grhomerun.c",
 };
 
 void grHomeRun_8021C750(bool arg) {}
@@ -84,7 +111,7 @@ HSD_GObj* grHomeRun_8021C82C(int gobj_id)
     if (gobj != NULL) {
         Ground_SetupStageCallbacks(gobj, callbacks);
     } else {
-        OSReport("%s:%d: couldn t get gobj(id=%d)\n", "grhomerun.c", 0x131,
+        OSReport(grHr_803E821C.osr_format, grHr_803E821C.osr_file, 0x131,
                  gobj_id);
     }
 
