@@ -1,0 +1,65 @@
+param(
+    [int] $Port = 8123,
+    [string] $KitDir = "build-linux\pah-worker-kit",
+    [string] $BootstrapBaseUrl = "https://raw.githubusercontent.com/davidfeira/meleeDecomp/master"
+)
+
+$ErrorActionPreference = "Stop"
+
+& (Join-Path $PSScriptRoot "prepare-worker-kit.ps1") -KitDir $KitDir
+
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$KitPath = (Resolve-Path (Join-Path $RepoRoot $KitDir)).Path
+
+try {
+    $Addresses = Get-NetIPAddress -AddressFamily IPv4 |
+        Where-Object {
+            $_.IPAddress -notlike "127.*" -and
+            $_.IPAddress -notlike "169.254.*" -and
+            $_.PrefixOrigin -ne "WellKnown"
+        } |
+        Select-Object -ExpandProperty IPAddress
+} catch {
+    $Addresses = ipconfig |
+        Select-String "IPv4 Address" |
+        ForEach-Object { ($_ -split ":", 2)[1].Trim() } |
+        Where-Object {
+            $_ -notlike "127.*" -and
+            $_ -notlike "169.254.*" -and
+            $_ -notlike "172.*" -and
+            $_ -notlike "192.168.56.*"
+        }
+}
+
+if (-not $Addresses) {
+    $Addresses = @("<controller-lan-ip>")
+}
+
+Write-Host ""
+Write-Host "Run one of these on a Windows worker laptop in PowerShell:"
+foreach ($Address in $Addresses) {
+    $BootstrapUrl = "$BootstrapBaseUrl/tools/pah/bootstrap-worker.ps1"
+    $KitUrl = "http://${Address}:${Port}/pah-worker-kit.zip"
+    Write-Host ""
+    Write-Host "powershell -ExecutionPolicy Bypass -NoProfile -Command `"irm $BootstrapUrl -OutFile `$env:TEMP\pah-bootstrap.ps1; & `$env:TEMP\pah-bootstrap.ps1 -KitUrl $KitUrl -Cores 8 -Memory 4 -InstallPrereqs -InstallWslPackages`""
+}
+
+Write-Host ""
+Write-Host "Run one of these on a Linux worker shell:"
+foreach ($Address in $Addresses) {
+    $BootstrapUrl = "$BootstrapBaseUrl/tools/pah/bootstrap-worker-linux.sh"
+    $KitUrl = "http://${Address}:${Port}/pah-worker-kit.zip"
+    Write-Host ""
+    Write-Host "bash -c `"`$(curl -fsSL $BootstrapUrl)`" -- --kit-url $KitUrl --cores 8 --memory 4 --install-packages"
+}
+
+Write-Host ""
+Write-Host "Serving $KitPath on http://0.0.0.0:$Port/"
+Write-Host "Leave this window open until the laptop finishes bootstrapping."
+
+Push-Location $KitPath
+try {
+    python -m http.server $Port --bind 0.0.0.0
+} finally {
+    Pop-Location
+}

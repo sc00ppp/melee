@@ -105,6 +105,7 @@ The bottleneck for subagents is **iteration count**, not raw model speed. Each c
 - Private permuter@home Docker/WSL helpers live in `tools/pah/`; read `tools/pah/README.md` before touching them.
 - Controller image: `melee-pah-controller:local`. Worker image: `melee-pah-worker:local`.
 - Local controller state is under `build-linux/pah-controller-state/`; root `pah.conf` is ignored by git and contains p@h secret material.
+- LAN worker bootstrap is `tools/pah/serve-worker-kit.ps1` on the controller PC, then the printed one-liner on the worker laptop.
 - Windows-native p@h workers currently fail on Docker Desktop named pipes; use `tools/pah/start-wsl-worker.ps1` for local workers.
 - The vendored p@h worker maps WSL `/mnt/c/...` source bind mounts to Docker Desktop's `/run/desktop/mnt/host/c/...` path when needed.
 - Never stop a p@h worker, controller, or distributed client you did not launch.

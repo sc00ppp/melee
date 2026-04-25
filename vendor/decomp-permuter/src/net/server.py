@@ -1,5 +1,6 @@
 import base64
 from dataclasses import dataclass
+import os
 import pathlib
 import queue
 import struct
@@ -821,6 +822,21 @@ class DockerPort(Port):
         self._sock.flush()
 
 
+def _docker_bind_path(path: pathlib.Path) -> str:
+    path_str = str(path)
+    docker_host = os.environ.get("DOCKER_HOST", "")
+    is_docker_desktop = "docker-desktop" in docker_host.lower()
+    prefix = "/mnt/"
+    if is_docker_desktop and path_str.startswith(prefix) and len(path_str) > len(prefix) + 2:
+        drive = path_str[len(prefix)]
+        if path_str[len(prefix) + 1] == "/":
+            docker_desktop_path = pathlib.PurePosixPath(
+                "/run/desktop/mnt/host"
+            ) / drive / path_str[len(prefix) + 2 :]
+            return str(docker_desktop_path)
+    return path_str
+
+
 def _start_evaluator(docker_image: str, options: ServerOptions) -> DockerPort:
     """Spawn a docker container and set it up to evaluate permutations in,
     returning a handle that we can use to communicate with it.
@@ -839,7 +855,7 @@ def _start_evaluator(docker_image: str, options: ServerOptions) -> DockerPort:
     secret = nacl.utils.random(32)
     enc_secret = base64.b64encode(secret).decode("utf-8")
     root_dir = pathlib.Path(__file__).parent.parent.parent
-    src_path = (root_dir / "src").absolute()
+    src_path = _docker_bind_path((root_dir / "src").absolute())
 
     try:
         import docker

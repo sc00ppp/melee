@@ -1,0 +1,191 @@
+param(
+    [Parameter(Mandatory = $true)]
+    [string] $KitUrl,
+    [string] $RepoUrl = "https://github.com/davidfeira/meleeDecomp.git",
+    [string] $CheckoutDir = "$env:USERPROFILE\projects\melee",
+    [string] $Branch = "",
+    [string] $Distro = "Ubuntu",
+    [int] $Cores = ([Math]::Max(1, [Math]::Min([Environment]::ProcessorCount - 2, 8))),
+    [int] $Memory = 4,
+    [switch] $InstallPrereqs,
+    [switch] $InstallWslPackages,
+    [switch] $SkipToolchain,
+    [switch] $SkipImageBuild,
+    [switch] $NoStart
+)
+
+$ErrorActionPreference = "Stop"
+
+function Assert-Command {
+    param(
+        [string] $Name,
+        [string] $Hint
+    )
+
+    if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
+        throw "Missing $Name. $Hint"
+    }
+}
+
+function ConvertTo-WslPath {
+    param([string] $WindowsPath)
+
+    $Resolved = (Resolve-Path $WindowsPath).Path
+    $Drive = $Resolved.Substring(0, 1).ToLowerInvariant()
+    $Rest = $Resolved.Substring(2).Replace("\", "/")
+    return "/mnt/$Drive$Rest"
+}
+
+function ConvertTo-BashArg {
+    param([string] $Value)
+
+    $Single = [string] [char] 39
+    $Escaped = $Value.Replace($Single, "$Single\$Single$Single")
+    return "$Single$Escaped$Single"
+}
+
+function Write-LinuxScript {
+    param(
+        [string] $Path,
+        [string] $Content
+    )
+
+    $Content = $Content -replace "`r?`n", "`n"
+    [System.IO.File]::WriteAllText($Path, $Content, [System.Text.Encoding]::ASCII)
+}
+
+function Install-WindowsPrereqs {
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        Write-Warning "winget not found; cannot auto-install Git or Docker Desktop."
+    }
+
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            throw "Missing git and winget is unavailable."
+        }
+        winget install --id Git.Git -e --source winget
+    }
+
+    if (Get-Command wsl.exe -ErrorAction SilentlyContinue) {
+        $DistroList = & wsl.exe -l -q 2>$null
+        if ($LASTEXITCODE -ne 0 -or ($DistroList -notcontains $Distro)) {
+            Write-Host "Installing WSL distro $Distro. This can require admin approval or a reboot."
+            & wsl.exe --install -d $Distro
+            if ($LASTEXITCODE -ne 0) {
+                throw "WSL install did not complete. Reboot if Windows asks, then rerun this bootstrap."
+            }
+        }
+    } else {
+        throw "wsl.exe is missing from this Windows install."
+    }
+
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            throw "Missing docker and winget is unavailable."
+        }
+        winget install --id Docker.DockerDesktop -e --source winget
+        throw "Docker Desktop was installed or queued. Start Docker Desktop, finish its setup, enable WSL integration for $Distro, then rerun this bootstrap."
+    }
+}
+
+if ($InstallPrereqs) {
+    Install-WindowsPrereqs
+}
+
+Assert-Command git "Install Git for Windows first, or rerun with -InstallPrereqs."
+Assert-Command wsl.exe "Install WSL and an Ubuntu distro first, or rerun with -InstallPrereqs."
+Assert-Command docker "Install and start Docker Desktop first, or rerun with -InstallPrereqs."
+
+docker info | Out-Null
+
+$CheckoutParent = Split-Path -Parent $CheckoutDir
+New-Item -ItemType Directory -Force -Path $CheckoutParent | Out-Null
+
+if (Test-Path (Join-Path $CheckoutDir ".git")) {
+    git -C $CheckoutDir pull --ff-only
+} else {
+    git clone $RepoUrl $CheckoutDir
+}
+
+if ($Branch) {
+    git -C $CheckoutDir checkout $Branch
+    git -C $CheckoutDir pull --ff-only
+}
+
+$TempRoot = Join-Path $env:TEMP ("pah-worker-kit-" + $PID)
+$ZipPath = Join-Path $TempRoot "pah-worker-kit.zip"
+$ExtractPath = Join-Path $TempRoot "extract"
+New-Item -ItemType Directory -Force -Path $TempRoot | Out-Null
+
+Invoke-WebRequest -Uri $KitUrl -OutFile $ZipPath
+Expand-Archive -LiteralPath $ZipPath -DestinationPath $ExtractPath -Force
+
+Copy-Item -LiteralPath (Join-Path $ExtractPath "tools\pah") `
+    -Destination (Join-Path $CheckoutDir "tools") -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $ExtractPath "pah.conf") `
+    -Destination (Join-Path $CheckoutDir "pah.conf") -Force
+
+Push-Location $CheckoutDir
+try {
+    if ($InstallWslPackages) {
+        & wsl.exe -d $Distro -u root -- bash -lc "apt-get update && apt-get install -y python3 python3-venv python3-pip ninja-build gcc"
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to install WSL packages."
+        }
+    }
+
+    $NeedsToolchain = -not (
+        (Test-Path "build-linux\wibo") -and
+        (Test-Path "build-linux\binutils") -and
+        (Test-Path "build-linux\compilers\GC") -and
+        (Test-Path "build-linux\tools\sjiswrap.exe")
+    )
+
+    if ($NeedsToolchain -and -not $SkipToolchain) {
+        $RepoWsl = ConvertTo-WslPath $CheckoutDir
+        $ScriptDir = Join-Path $CheckoutDir "build-linux\pah-scripts"
+        New-Item -ItemType Directory -Force -Path $ScriptDir | Out-Null
+        $ScriptPath = Join-Path $ScriptDir "bootstrap-toolchain.sh"
+        $ScriptWsl = ConvertTo-WslPath $ScriptPath
+        $QRepo = ConvertTo-BashArg $RepoWsl
+
+        Write-LinuxScript $ScriptPath @"
+cd $QRepo
+python3 configure.py --build-dir build-linux --wrapper ./build-linux/wibo
+ninja tools
+"@
+
+        & wsl.exe -d $Distro -- bash $ScriptWsl
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to prepare build-linux toolchain."
+        }
+    } elseif ($NeedsToolchain) {
+        throw "Missing build-linux toolchain and -SkipToolchain was set."
+    }
+
+    if (-not $SkipImageBuild) {
+        & .\tools\pah\build-worker-image.ps1
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to build p@h worker image."
+        }
+    }
+
+    & .\tools\pah\prepare-wsl-client.ps1 -Distro $Distro -InstallDeps
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to prepare WSL p@h client."
+    }
+
+    if (-not $NoStart) {
+        & .\tools\pah\start-wsl-worker.ps1 -Distro $Distro -Cores $Cores -Memory $Memory
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to start WSL p@h worker."
+        }
+    }
+
+    $RepoWsl = ConvertTo-WslPath $CheckoutDir
+    & wsl.exe -d $Distro -- "$RepoWsl/vendor/decomp-permuter/.venv-linux/bin/python" "$RepoWsl/vendor/decomp-permuter/pah.py" ping
+
+    Write-Host "p@h worker bootstrap complete."
+} finally {
+    Pop-Location
+}

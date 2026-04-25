@@ -1,0 +1,75 @@
+param(
+    [string] $Distro = "Ubuntu",
+    [int] $Cores = 1,
+    [int] $Memory = 2,
+    [string] $DockerSocket = "/mnt/wsl/docker-desktop/shared-sockets/guest-services/docker.sock",
+    [string] $LogDir = "build-linux",
+    [string] $PidName = "pah-worker-wsl-root.pid"
+)
+
+$ErrorActionPreference = "Stop"
+
+function ConvertTo-WslPath {
+    param([string] $WindowsPath)
+
+    $Resolved = (Resolve-Path $WindowsPath).Path
+    $Drive = $Resolved.Substring(0, 1).ToLowerInvariant()
+    $Rest = $Resolved.Substring(2).Replace("\", "/")
+    return "/mnt/$Drive$Rest"
+}
+
+function ConvertTo-BashArg {
+    param([string] $Value)
+
+    $Single = [string] [char] 39
+    $Escaped = $Value.Replace($Single, "$Single\$Single$Single")
+    return "$Single$Escaped$Single"
+}
+
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$RepoWsl = ConvertTo-WslPath $RepoRoot
+$LogWsl = "$RepoWsl/" + $LogDir.Replace("\", "/").Trim("/")
+$PidFile = "$LogWsl/$PidName"
+$OutLog = "$LogWsl/pah-worker-wsl-root.out.log"
+$ErrLog = "$LogWsl/pah-worker-wsl-root.err.log"
+$Python = "$RepoWsl/vendor/decomp-permuter/.venv-linux/bin/python"
+$Pah = "$RepoWsl/vendor/decomp-permuter/pah.py"
+
+$QRepo = ConvertTo-BashArg $RepoWsl
+$QDockerHost = ConvertTo-BashArg "unix://$DockerSocket"
+$QLogWsl = ConvertTo-BashArg $LogWsl
+$QPidFile = ConvertTo-BashArg $PidFile
+$QOutLog = ConvertTo-BashArg $OutLog
+$QErrLog = ConvertTo-BashArg $ErrLog
+$QPython = ConvertTo-BashArg $Python
+$QPah = ConvertTo-BashArg $Pah
+
+$ScriptDir = Join-Path $RepoRoot "build-linux\pah-scripts"
+$ScriptPath = Join-Path $ScriptDir "start-wsl-worker.sh"
+New-Item -ItemType Directory -Force -Path $ScriptDir | Out-Null
+
+$WorkerCmd = @"
+cd $QRepo
+export DOCKER_HOST=$QDockerHost
+mkdir -p $QLogWsl
+if [ -f $QPidFile ] && kill -0 `$(cat $QPidFile) 2>/dev/null; then
+  echo "Worker already running: `$(cat $QPidFile)"
+  exit 0
+fi
+rm -f $QOutLog $QErrLog $QPidFile
+nohup $QPython $QPah run-server --cores $Cores --memory $Memory > $QOutLog 2> $QErrLog &
+echo `$! > $QPidFile
+sleep 3
+cat $QOutLog 2>/dev/null || true
+cat $QErrLog 2>/dev/null || true
+echo "Worker pid: `$(cat $QPidFile)"
+"@
+
+$WorkerCmd = $WorkerCmd -replace "`r?`n", "`n"
+[System.IO.File]::WriteAllText($ScriptPath, $WorkerCmd, [System.Text.Encoding]::ASCII)
+$ScriptWsl = ConvertTo-WslPath $ScriptPath
+
+& wsl.exe -d $Distro -u root -- bash $ScriptWsl
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to start WSL p@h worker."
+}

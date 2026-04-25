@@ -1,0 +1,21 @@
+FROM python:3.12-slim-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bash ca-certificates coreutils \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python3 -m pip install --no-cache-dir pynacl toml Levenshtein
+
+WORKDIR /
+
+COPY build-linux/ /build-linux/
+COPY perm_pycparser/ /perm_pycparser/
+COPY default_weights.toml /default_weights.toml
+
+ENV PATH="/build-linux/binutils:${PATH}"
+
+RUN chmod +x /build-linux/wibo \
+    && chmod +x /build-linux/binutils/* \
+    && chmod +x /build-linux/tools/sjiswrap.exe

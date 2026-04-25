@@ -81,6 +81,7 @@ build-linux/
 .venv-embeddings/
 mizuchi/
 nonmatchings/
+pah.conf
 vendor/decomp-permuter/.venv-linux/
 vendor/decomp-permuter/.venv/
 vendor/decomp-permuter/**/__pycache__/
