@@ -271,13 +271,13 @@ void it_802E3AC8(Item_GObj* gobj)
 bool itWhitebea_UnkMotion1_Anim(Item_GObj* gobj)
 {
     Item* ip = GET_ITEM(gobj);
+    int local;
+    int* sfx;
     PAD_STACK(8);
     if (!it_80272C6C(gobj)) {
         Item_80268E5C(gobj, 1, ITEM_ANIM_UPDATE | ITEM_HIT_PRESERVE);
     }
     if (ip->xDD4_itemVar.whitebea.x44 <= 0) {
-        int local;
-        int* sfx;
         sfx = mpLib_80056A1C(mpLineGetFlags(ip->xC30), &local);
         ip->xDD4_itemVar.whitebea.x44 = 14;
         Item_8026AE84(ip, 0x13C, 0x7F, 0x40);
