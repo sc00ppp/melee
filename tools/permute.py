@@ -829,6 +829,77 @@ def cmd_budget(args: argparse.Namespace) -> None:
     print(f"\ncan launch {free} more before hitting cap")
 
 
+def cmd_commit_match(args: argparse.Namespace) -> None:
+    """Verify <func> is at 100% match (in both objdiff and report.json), then
+    commit the touching .c file with a focused message. Refuses if not 100%.
+
+    Subagents call this instead of raw `git commit` so a wrong claim of
+    100% match can't slip through.
+    """
+    import json
+
+    func = args.func
+    c_file = find_c_file(func)
+
+    # 1) Build the .o
+    rel_base = Path("build-linux") / "GALE01" / "src" / rel(c_file).relative_to("src").with_suffix(".o")
+    rel_target = Path("build-linux") / "GALE01" / "obj" / rel(c_file).relative_to("src").with_suffix(".o")
+    rc = wsl(f"ninja {rel_base.as_posix()}").returncode
+    if rc != 0:
+        sys.exit(f"build failed; refusing to commit (exit {rc})")
+
+    # 2) Per-function objdiff
+    proc = subprocess.run(
+        [str(OBJDIFF_CLI), "diff", "-1", str(rel_target), "-2", str(rel_base),
+         func, "--format", "json", "-o", "-"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if proc.returncode != 0:
+        sys.exit(f"objdiff failed: {proc.stderr.strip()}")
+    data = json.loads(proc.stdout)
+    target_sym = next((s for s in data.get("left", {}).get("symbols", []) if s.get("name") == func), None)
+    if target_sym is None:
+        sys.exit(f"function {func} not in target object; refusing to commit")
+    objdiff_pct = target_sym.get("match_percent")
+
+    # 3) report.json
+    report_path = next((p for p in (BUILD_LINUX / "GALE01" / "report.json", ROOT / "build" / "GALE01" / "report.json") if p.exists()), None)
+    if report_path is None:
+        sys.exit("no report.json found; refusing to commit (run a full ninja first)")
+    rep = json.loads(report_path.read_text())
+    rep_pct = None
+    for u in rep.get("units", []):
+        for fn in (u.get("functions") or []):
+            if fn.get("name") == func:
+                rep_pct = fn.get("fuzzy_match_percent")
+                break
+        if rep_pct is not None:
+            break
+
+    print(f"[verify] objdiff per-function: {objdiff_pct}%")
+    print(f"[verify] report.json fuzzy:   {rep_pct}%")
+
+    if objdiff_pct != 100.0 or rep_pct != 100.0:
+        sys.exit(
+            f"REFUSING to commit: not at 100.0% match.\n"
+            f"  objdiff: {objdiff_pct}%, report: {rep_pct}%\n"
+            f"Either fix the function further or report back unmatched."
+        )
+
+    # 4) Commit the .c file with a focused message
+    msg = args.message or f"Match {func}"
+    add = subprocess.run(["git", "add", str(rel(c_file).as_posix())], cwd=ROOT)
+    if add.returncode != 0:
+        sys.exit("git add failed")
+    commit = subprocess.run(["git", "commit", "-m", msg], cwd=ROOT, capture_output=True, text=True)
+    sys.stdout.write(commit.stdout)
+    sys.stderr.write(commit.stderr)
+    if commit.returncode != 0:
+        sys.exit("git commit failed (see above)")
+    sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    print(f"\n[commit-match] OK: {sha} for {func}")
+
+
 def cmd_permute_stop(args: argparse.Namespace) -> None:
     """Kill a backgrounded permuter run started by `diff --auto-permute`."""
     pid_path = BUILD_LINUX / f"permuter-{args.func}.pid"
@@ -1065,6 +1136,11 @@ def main() -> None:
         help=f"refuse to launch a new permuter when this many already running (default {DEFAULT_MAX_CONCURRENT_PERMUTERS})",
     )
     pd.set_defaults(handler=cmd_diff)
+
+    pcm = sub.add_parser("commit-match", help="verify 100% match in both objdiff + report.json, then commit (refuses otherwise)")
+    pcm.add_argument("func")
+    pcm.add_argument("-m", "--message", help="commit message (default: 'Match <func>')")
+    pcm.set_defaults(handler=cmd_commit_match)
 
     pps = sub.add_parser("permute-stop", help="stop a backgrounded permuter run")
     pps.add_argument("func")

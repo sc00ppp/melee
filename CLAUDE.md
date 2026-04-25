@@ -55,7 +55,8 @@ The "mama Claude" sets strategy and triages hard cases; **subagents** (spawned v
 
 1. **Briefing**: you'll be given a target function name and any prior context. Run `python tools/permute.py prep <func> -q --m2c --similar 3 --examples 2` for the standard package.
 2. **Manual attempts**: try at most **2-3 source-shape variants**. Use the Permuter Boundary rules. Don't grind on register-allocation noise.
-3. **If 100% match**: `python tools/permute.py diff <func>` confirms `match: 100.0%`. Commit directly with a focused message (one function per commit, see `git log` for style). Push only if mama Claude says so. Report the SHA back.
+3. **If you believe match is 100%**: do NOT run `git commit` yourself. Run `python tools/permute.py commit-match <func>` — it re-verifies 100% in both objdiff AND report.json and refuses to commit otherwise. If it refuses, you don't actually have a match — report back. If it succeeds, report the SHA.
+   - You may NOT use raw `git commit` for a "Match X" message. The wrapper is the only authorized path.
 4. **If near-miss (≤15 instr off)**: launch background permuter via `python tools/permute.py diff <func> --auto-permute`. The CLI itself enforces the budget cap (currently 2 concurrent, configurable via `--max-concurrent N`). Report "permuter launched, pid=X". Move on.
 5. **If structurally wrong**: report your best attempt + the diff back to mama Claude. Don't commit.
 
@@ -69,6 +70,17 @@ The "mama Claude" sets strategy and triages hard cases; **subagents** (spawned v
 - Max 2 concurrent permuters at `-j 4` (uses 8 of 12 logical cores).
 - Single-permuter wall-clock cap: 30 min (TODO: enforce automatically; for now, mama Claude periodically reaps).
 - Mama Claude can spawn up to 3 subagents in parallel — they don't all hit the CPU at once (mostly think + read), but their compile bursts can stack with active permuters. If the build feels slow, drop to 2.
+
+**Model tiering — empirical (revisit as data accumulates):**
+
+The bottleneck for subagents is **iteration count**, not raw model speed. Each compile+diff cycle is 3-5s; a subagent that needs 10 attempts spends most of its time in tool calls regardless of model. Pick the model that converges in fewest attempts:
+
+- **Haiku 4.5** — only for fully mechanical tasks (apply pattern X to file Y) WHERE THE 100% VERIFICATION CHECK IS HARD-CODED. Haiku has been observed to commit partial matches; only dispatch with explicit "do not commit unless `match: 100.0` in BOTH `permute.py diff` AND `report.json`" reinforcement.
+- **Sonnet 4.6** — observed to over-iterate on novel cases (50-85 tool uses, 7-17 min). Use for genuinely-easy near-misses where the bug is obvious from the diff (off-by-ones, swapped args, motion-ID typos).
+- **Opus 4.7** — for novel structural diagnoses, multi-file pattern discovery, anything where a wrong first guess wastes a lot of compile cycles. Often faster end-to-end than Sonnet despite being slower per-token because it converges in 1-2 attempts.
+- **Mama Claude (Opus)** doesn't dispatch Opus subagents — escalations route back to mama directly.
+
+**Hard cap:** subagent budget is **2 source-shape attempts**, not 3. If neither works, report and escalate. The third attempt almost always overlaps the diagnostic territory where mama Claude or permuter is the right tool anyway.
 
 **Coordination via filesystem:**
 - Active permuter pidfiles: `build-linux/permuter-<func>.pid` (WSL pid) and `.winpid` (Windows pid).
@@ -87,6 +99,15 @@ The "mama Claude" sets strategy and triages hard cases; **subagents** (spawned v
 - `vendor/decomp-permuter/` — vendored, with patches for Windows path handling and PowerPC prelude. Linux venv at `vendor/decomp-permuter/.venv-linux/`.
 - `.venv-embeddings/` — separate Linux venv with torch + transformers for the jina embedding model.
 - System Python deps installed via `pip install --user`: `pyelftools`, `m2c`, `pcpp`, `pyperclip`, `pygments`, `graphviz`, `ninja`, `requests`.
+
+## Local p@h Cluster
+
+- Private permuter@home Docker/WSL helpers live in `tools/pah/`; read `tools/pah/README.md` before touching them.
+- Controller image: `melee-pah-controller:local`. Worker image: `melee-pah-worker:local`.
+- Local controller state is under `build-linux/pah-controller-state/`; root `pah.conf` is ignored by git and contains p@h secret material.
+- Windows-native p@h workers currently fail on Docker Desktop named pipes; use `tools/pah/start-wsl-worker.ps1` for local workers.
+- The vendored p@h worker maps WSL `/mnt/c/...` source bind mounts to Docker Desktop's `/run/desktop/mnt/host/c/...` path when needed.
+- Never stop a p@h worker, controller, or distributed client you did not launch.
 
 ## Gotchas
 
