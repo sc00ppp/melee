@@ -26,6 +26,32 @@ StageCallbacks grZe_Route_803E5DB0[] = {
     { NULL, NULL, NULL, NULL, 0 },
 };
 
+char grZe_Route_803E5E00[12] = "/GrNZr.dat";
+
+struct {
+    StageData stage_data;
+    char osr_format[36];
+} grZe_Route_803E5E0C = {
+    {
+        ZEBESROUTE,
+        grZe_Route_803E5DB0,
+        grZe_Route_803E5E00,
+        grZebesRoute_8020B164,
+        grZebesRoute_8020B160,
+        grZebesRoute_8020B1D4,
+        grZebesRoute_8020B1F4,
+        grZebesRoute_8020B258,
+        grZebesRoute_8020B854,
+        grZebesRoute_8020B85C,
+        1,
+        NULL,
+        0,
+    },
+    "%s:%d: couldn t get gobj(id=%d)\n",
+};
+
+char grZe_Route_803E5E64[16] = "grzebesroute.c";
+
 static struct {
     int x0;
     int x4;
@@ -95,7 +121,8 @@ HSD_GObj* grZebesRoute_8020B260(int gobj_id)
             HSD_GObj_SetupProc(gobj, callbacks->callback2, 4);
         }
     } else {
-        OSReport("%s:%d: couldn t get gobj(id=%d)\n", __FILE__, 197, gobj_id);
+        OSReport(grZe_Route_803E5E0C.osr_format, grZe_Route_803E5E64, 197,
+                 gobj_id);
     }
 
     return gobj;
