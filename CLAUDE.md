@@ -46,8 +46,35 @@ The wrapper for everything. Always invoked with system `python`, from the repo r
 - Always run `git status --short` before edits.
 - Do not revert user or other-agent changes.
 - Check existing background permuters before starting duplicate runs:
-  `wsl -d Ubuntu -- bash -c 'pgrep -af permuter'`
+  `python tools/permute.py budget`
 - Current common work area: `nonmatchings/`.
+
+## Multi-agent / swarm protocol
+
+The "mama Claude" sets strategy and triages hard cases; **subagents** (spawned via the Agent tool) are responsible for individual function attempts in parallel. The expected flow when you (a subagent) are dispatched:
+
+1. **Briefing**: you'll be given a target function name and any prior context. Run `python tools/permute.py prep <func> -q --m2c --similar 3 --examples 2` for the standard package.
+2. **Manual attempts**: try at most **2-3 source-shape variants**. Use the Permuter Boundary rules. Don't grind on register-allocation noise.
+3. **If 100% match**: `python tools/permute.py diff <func>` confirms `match: 100.0%`. Commit directly with a focused message (one function per commit, see `git log` for style). Push only if mama Claude says so. Report the SHA back.
+4. **If near-miss (≤15 instr off)**: launch background permuter via `python tools/permute.py diff <func> --auto-permute`. The CLI itself enforces the budget cap (currently 2 concurrent, configurable via `--max-concurrent N`). Report "permuter launched, pid=X". Move on.
+5. **If structurally wrong**: report your best attempt + the diff back to mama Claude. Don't commit.
+
+**Hard-stop rules for subagents:**
+- Never push to origin without explicit user approval.
+- Never edit files outside `src/melee/`, `src/sysdolphin/`, or your specific assigned function (no tool changes, no .gitignore edits, etc).
+- Never kill a permuter you didn't launch.
+- If `git status --short` shows unexpected changes you don't recognize, **stop and report**.
+
+**CPU budget rules (current host: Ryzen 5 5600X, 6c/12t):**
+- Max 2 concurrent permuters at `-j 4` (uses 8 of 12 logical cores).
+- Single-permuter wall-clock cap: 30 min (TODO: enforce automatically; for now, mama Claude periodically reaps).
+- Mama Claude can spawn up to 3 subagents in parallel — they don't all hit the CPU at once (mostly think + read), but their compile bursts can stack with active permuters. If the build feels slow, drop to 2.
+
+**Coordination via filesystem:**
+- Active permuter pidfiles: `build-linux/permuter-<func>.pid` (WSL pid) and `.winpid` (Windows pid).
+- Active permuter logs: `build-linux/permuter-<func>.log`.
+- `python tools/permute.py budget` is the single source of truth; reaps stale pidfiles automatically.
+- Permuter scratch dirs: `nonmatchings/<func>/`. A subagent should never touch a `nonmatchings/<other-func>/` it didn't create.
 
 ## Installed Tooling
 

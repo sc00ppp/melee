@@ -676,8 +676,18 @@ def cmd_diff(args: argparse.Namespace) -> None:
         and pct < 100.0
         and len(mismatches) <= args.permute_threshold
     ):
-        print(f"\n[diff] near-miss ({len(mismatches)} insns off) — launching permuter in background")
-        _launch_permuter_background(c_file, func)
+        active = list_active_permuters()
+        max_concurrent = getattr(args, "max_concurrent", DEFAULT_MAX_CONCURRENT_PERMUTERS)
+        if any(f == func for f, _ in active):
+            print(f"\n[diff] permuter for {func} already running (skipping)")
+        elif len(active) >= max_concurrent:
+            print(
+                f"\n[diff] near-miss but {len(active)}/{max_concurrent} permuters already running — not launching."
+                f"\n       run `python tools/permute.py budget` to see them."
+            )
+        else:
+            print(f"\n[diff] near-miss ({len(mismatches)} insns off) — launching permuter in background")
+            _launch_permuter_background(c_file, func)
 
 
 def _launch_permuter_background(c_file: Path, func: str) -> None:
@@ -772,6 +782,51 @@ def _launch_permuter_background(c_file: Path, func: str) -> None:
 def shlex_quote(s: str) -> str:
     """Single-quote `s` for safe inclusion in a bash command."""
     return "'" + s.replace("'", "'\"'\"'") + "'"
+
+
+DEFAULT_MAX_CONCURRENT_PERMUTERS = 2
+
+
+def list_active_permuters() -> list[tuple[str, str]]:
+    """Return [(func_name, wsl_pid)] for each running permuter we tracked."""
+    out: list[tuple[str, str]] = []
+    for pidfile in BUILD_LINUX.glob("permuter-*.pid"):
+        if pidfile.name.endswith(".winpid"):
+            continue
+        func = pidfile.stem.removeprefix("permuter-")
+        try:
+            pid = pidfile.read_text().strip()
+        except OSError:
+            continue
+        # Verify the process is actually still alive
+        check = wsl(f"kill -0 {pid} 2>/dev/null && echo alive", capture=True)
+        if "alive" in check.stdout:
+            out.append((func, pid))
+        else:
+            # Reap stale pidfiles
+            pidfile.unlink(missing_ok=True)
+            (BUILD_LINUX / f"permuter-{func}.winpid").unlink(missing_ok=True)
+    return out
+
+
+def cmd_budget(args: argparse.Namespace) -> None:
+    """Print active permuters and current CPU budget status."""
+    active = list_active_permuters()
+    print(f"active permuters: {len(active)} / {args.max_concurrent}")
+    for func, pid in active:
+        log = BUILD_LINUX / f"permuter-{func}.log"
+        last = ""
+        if log.exists():
+            try:
+                tail = log.read_text(encoding="utf-8", errors="replace").splitlines()
+                last = tail[-1][:120] if tail else ""
+            except OSError:
+                pass
+        print(f"  {func}  pid={pid}  {last}")
+    if not active:
+        print("  (no active permuters)")
+    free = max(0, args.max_concurrent - len(active))
+    print(f"\ncan launch {free} more before hitting cap")
 
 
 def cmd_permute_stop(args: argparse.Namespace) -> None:
@@ -1003,11 +1058,26 @@ def main() -> None:
         default=15,
         help="max mismatched instructions to consider a near-miss (default 15)",
     )
+    pd.add_argument(
+        "--max-concurrent",
+        type=int,
+        default=DEFAULT_MAX_CONCURRENT_PERMUTERS,
+        help=f"refuse to launch a new permuter when this many already running (default {DEFAULT_MAX_CONCURRENT_PERMUTERS})",
+    )
     pd.set_defaults(handler=cmd_diff)
 
     pps = sub.add_parser("permute-stop", help="stop a backgrounded permuter run")
     pps.add_argument("func")
     pps.set_defaults(handler=cmd_permute_stop)
+
+    pbg = sub.add_parser("budget", help="show active permuters and CPU budget headroom")
+    pbg.add_argument(
+        "--max-concurrent",
+        type=int,
+        default=DEFAULT_MAX_CONCURRENT_PERMUTERS,
+        help=f"max concurrent permuters (default {DEFAULT_MAX_CONCURRENT_PERMUTERS})",
+    )
+    pbg.set_defaults(handler=cmd_budget)
 
     ppk = sub.add_parser("picker", help="list undecompiled functions sorted by difficulty")
     ppk.add_argument("--limit", type=int, default=30, help="max results (default 30)")
