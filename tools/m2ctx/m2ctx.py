@@ -15,10 +15,56 @@ header_path = build / "ctx.h"
 source_path = build / "ctx.c"
 render_path = build / "ctx.html"
 template_path = root / "tools/ctx_template.html"
-mwcc_command = root / "tools/mwcc_compiler/1.2.5e/mwcceppc.exe"
+
+
+def _find_mwcc() -> Path:
+    """Locate an available mwcceppc.exe.
+
+    Prefers the legacy `tools/mwcc_compiler/...` layout if present, then falls
+    back to `build/compilers/GC/...` which is what configure.py downloads on a
+    fresh checkout. Picks 1.2.5n / 1.2.5 since those are what the original
+    m2ctx flags assume — the build itself uses 1.3.2 but for preprocessing
+    `-EP` we just need any compatible mwcc.
+    """
+    candidates = [
+        root / "tools/mwcc_compiler/1.2.5e/mwcceppc.exe",
+        root / "build/compilers/GC/1.2.5n/mwcceppc.exe",
+        root / "build/compilers/GC/1.2.5/mwcceppc.exe",
+    ]
+    for p in candidates:
+        if p.exists():
+            return p
+    raise SystemExit(
+        "no mwcceppc.exe found — checked: " + ", ".join(str(c) for c in candidates)
+    )
+
+
+def _src_include_dirs() -> List[str]:
+    """Every directory under src/ as an include path.
+
+    Needed because m2ctx synthesizes a ctx.h that pulls in headers from many
+    directories. Quoted sibling includes (e.g. camera.static.h includes
+    "camera.h") need that directory on the path; quoted "subdir/foo.h" needs
+    the parent on the path. Adding all dirs covers both.
+    """
+    dirs: set[Path] = {src}
+    for p in src.rglob("*"):
+        if p.is_dir():
+            dirs.add(p)
+    rel_dirs = sorted(d.relative_to(root).as_posix() for d in dirs)
+    flags: List[str] = []
+    for d in rel_dirs:
+        flags += ["-i", d]
+    return flags
+
+
+mwcc_command = _find_mwcc()
 
 MWCC_FLAGS = [
     "-EP",
+    "-nowraplines",
+    "-cwd",
+    "source",
     "-Cpp_exceptions",
     "off",
     "-proc",
@@ -33,19 +79,12 @@ MWCC_FLAGS = [
     "-nodefaults",
     "-inline",
     "auto",
-    "-i",
-    "src/melee",
-    "-i",
-    "src/melee/ft/chara",
-    "-I-",
-    "-i",
-    "src",
+    "-nosyspath",
+    *_src_include_dirs(),
     "-i",
     "src/MSL",
     "-i",
     "src/Runtime",
-    "-i",
-    "src/sysdolphin",
     "-i",
     "extern/dolphin/include",
     "-DM2CTX",
@@ -177,7 +216,10 @@ def pcpp_import(in_file: Path, quiet: bool) -> str:
 
 
 def write_header(path: Path):
-    files = sorted({f"#include <{file.relative_to(src)}>" for file in src.rglob("*.h")})
+    # Use forward slashes — mwcc on Windows fails to open `<MSL\foo.h>` paths
+    files = sorted({
+        f"#include <{file.relative_to(src).as_posix()}>" for file in src.rglob("*.h")
+    })
     path.write_text("\n".join(files), encoding="utf-8")
 
 

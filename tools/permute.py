@@ -1,0 +1,1035 @@
+#!/usr/bin/env python3
+"""Per-function asm + permuter helper for the interactive decomp loop.
+
+This is separate from tools/decomp.py (which runs m2c via the project's
+--non-matching asm/obj split). This tool works against the regular matched
+build: dtk-disasm a built .o, extract one function's asm, and (optionally)
+import it into decomp-permuter.
+
+Subcommands:
+  prep <func>     Build the matched .o (WSL ninja), disassemble it, and
+                  extract just <func>'s asm. Prints the asm to stdout.
+  check           Run ninja and report SHA1 status.
+  permute <func>  Set up nonmatchings/<func>/, fix the compile.sh quirk,
+                  and print the permuter run command. Requires `prep` first
+                  (or runs it implicitly).
+
+Runs from Windows. Shells into WSL Ubuntu for the build and permuter
+toolchain (see memory/project_permuter_setup.md for the topology).
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "src"
+BUILD_LINUX = ROOT / "build-linux"
+DTK = ROOT / "build" / "tools" / "dtk.exe"
+EXTRACTOR = ROOT / "tools" / "extract_asm_for_permuter.py"
+
+WSL_ROOT = "/mnt/c/Users/david/projects/melee"
+WSL_DISTRO = "Ubuntu"
+
+
+def wsl(cmd: str, *, capture: bool = False) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["wsl", "-d", WSL_DISTRO, "--", "bash", "-lc", f"cd {WSL_ROOT} && {cmd}"],
+        capture_output=capture,
+        text=True,
+        check=False,
+    )
+
+
+_SYMBOL_CACHE_PATH = ROOT / "build-linux" / "permute_symbol_cache.json"
+
+
+def _build_symbol_cache(obj_root: Path) -> dict[str, str]:
+    """Walk obj_root, return a dict mapping function name -> .c file repo-rel path."""
+    from elftools.elf.elffile import ELFFile
+    from elftools.elf.sections import SymbolTableSection
+
+    cache: dict[str, str] = {}
+    for o_path in obj_root.rglob("*.o"):
+        try:
+            with open(o_path, "rb") as f:
+                elf = ELFFile(f)
+                sym = elf.get_section_by_name(".symtab")
+                if not isinstance(sym, SymbolTableSection):
+                    continue
+                rel_o = o_path.relative_to(obj_root)
+                c_rel = (Path("src") / rel_o.with_suffix(".c")).as_posix()
+                if not (ROOT / c_rel).exists():
+                    continue
+                for s in sym.iter_symbols():
+                    if s["st_info"]["type"] == "STT_FUNC" and s.name:
+                        cache.setdefault(s.name, c_rel)
+        except Exception:
+            continue
+    return cache
+
+
+def _load_or_build_symbol_cache() -> dict[str, str]:
+    """Cache obj/ symbol→.c mapping in build-linux/permute_symbol_cache.json.
+
+    Invalidated when any obj/ .o is newer than the cache file. Saves ~500ms
+    per `prep` invocation since we don't have to walk ~1000 .o files each time.
+    """
+    import json
+
+    obj_roots = [
+        BUILD_LINUX / "GALE01" / "obj",
+        ROOT / "build" / "GALE01" / "obj",
+    ]
+    obj_root = next((r for r in obj_roots if r.is_dir()), None)
+    if obj_root is None:
+        return {}
+
+    # Trust the cache once it exists. Walking ~1000 .o files to check
+    # staleness costs ~500ms — more than the cache saves. Delete the cache
+    # file manually after a major build to force a rebuild.
+    if _SYMBOL_CACHE_PATH.exists():
+        try:
+            return json.loads(_SYMBOL_CACHE_PATH.read_text())
+        except Exception:
+            pass
+
+    cache = _build_symbol_cache(obj_root)
+    _SYMBOL_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _SYMBOL_CACHE_PATH.write_text(json.dumps(cache))
+    return cache
+
+
+def _find_c_file_by_symbol(func: str) -> Path | None:
+    try:
+        cache = _load_or_build_symbol_cache()
+    except ImportError:
+        return None
+    rel_path = cache.get(func)
+    return ROOT / rel_path if rel_path else None
+
+
+def _find_c_file_by_text(func: str) -> Path | None:
+    """Fallback: scan .c files for a definition or placeholder mentioning `func`."""
+    def_pattern = re.compile(rf"^\s*\S[^;/]*\b{re.escape(func)}\s*\(")
+    placeholder_rx = re.compile(rf"^/// #(?:\w+\s+)?{re.escape(func)}\s*$")
+    matches: set[Path] = set()
+    for c in SRC.rglob("*.c"):
+        try:
+            text = c.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            stripped = line.strip()
+            if placeholder_rx.match(stripped):
+                matches.add(c)
+                break
+            if not stripped or stripped.startswith(("//", "*", "/*", "#")):
+                continue
+            if def_pattern.match(line) and not line.rstrip().endswith(";"):
+                matches.add(c)
+                break
+    matches_sorted = sorted(matches)
+    return matches_sorted[0] if len(matches_sorted) == 1 else None
+
+
+def find_c_file(func: str) -> Path:
+    # Prefer symbol-table lookup: works for both decompiled & undecompiled
+    by_sym = _find_c_file_by_symbol(func)
+    if by_sym is not None:
+        return by_sym
+    by_text = _find_c_file_by_text(func)
+    if by_text is not None:
+        return by_text
+    sys.exit(f"no .c file owns {func!r} (checked obj/ symbol tables and src/ text)")
+
+
+def rel(p: Path) -> Path:
+    return p.resolve().relative_to(ROOT)
+
+
+def ensure_o(c_file: Path) -> Path:
+    """Build the matched .o on the WSL side and return its repo-relative path."""
+    rel_o = Path("build-linux") / "GALE01" / rel(c_file).with_suffix(".o")
+    print(f"  [build] {rel_o.as_posix()}", flush=True)
+    rc = wsl(f"ninja {rel_o.as_posix()}").returncode
+    if rc != 0:
+        sys.exit(f"ninja failed (exit {rc})")
+    if not (ROOT / rel_o).exists():
+        sys.exit(f"build claimed success but {rel_o} missing")
+    return rel_o
+
+
+def _presplit_asm(c_file: Path) -> Path | None:
+    """Return the pre-split asm for c_file's translation unit, if it exists.
+
+    The project's dtk split produces these at build/GALE01/asm/<rel>.s and
+    build-linux/GALE01/asm/<rel>.s. They have all functions in the TU,
+    including ones that are still INCLUDE_ASM (undecompiled).
+    """
+    rel_s = rel(c_file).relative_to("src").with_suffix(".s")
+    for base in (BUILD_LINUX / "GALE01" / "asm", ROOT / "build" / "GALE01" / "asm"):
+        candidate = base / rel_s
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def disasm_and_extract(c_file: Path, func: str) -> tuple[Path, str]:
+    """Returns (asm_path, asm_text).
+
+    Strategy:
+    1. If the pre-split asm exists for this TU and contains `func`, extract
+       from it. This handles both undecompiled functions (only place they
+       live) and decompiled ones (still listed there if asm wasn't deleted).
+    2. Otherwise, build the matched .o on the WSL side and dtk-disasm it.
+       This is the fallback for fully-decompiled functions whose asm was
+       removed from the pre-split file.
+    """
+    BUILD_LINUX.mkdir(exist_ok=True)
+    asm_out = BUILD_LINUX / f"{func}.s"
+
+    presplit = _presplit_asm(c_file)
+    if presplit is not None:
+        # Quick check whether `func` is present (asm files may contain SJIS bytes)
+        text = presplit.read_text(encoding="utf-8", errors="replace")
+        if re.search(rf"^\.fn\s+{re.escape(func)},", text, re.MULTILINE):
+            print(f"  [extract] from {rel(presplit).as_posix()}")
+            proc = subprocess.run(
+                [sys.executable, str(EXTRACTOR), str(presplit), func],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            if proc.returncode == 0:
+                asm_out.write_text(proc.stdout)
+                return asm_out, proc.stdout
+            # Fall through to disasm path on extractor failure
+
+    # Disasm path: build .o, then disasm
+    rel_o = Path("build-linux") / "GALE01" / rel(c_file).with_suffix(".o")
+    if not (ROOT / rel_o).exists():
+        rel_o = ensure_o(c_file)
+    disasm_path = BUILD_LINUX / f"{rel_o.stem}.disasm.s"
+    print(f"  [disasm] {rel(disasm_path).as_posix()}")
+    rc = subprocess.run(
+        [str(DTK), "elf", "disasm", str(rel_o), str(disasm_path)],
+        cwd=ROOT,
+    ).returncode
+    if rc != 0:
+        sys.exit(f"dtk failed (exit {rc})")
+
+    proc = subprocess.run(
+        [sys.executable, str(EXTRACTOR), str(disasm_path), func],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        sys.exit(f"extractor failed: {proc.stderr.strip()}")
+
+    asm_out.write_text(proc.stdout)
+    print(f"  [extract] from {rel(disasm_path).as_posix()}")
+    return asm_out, proc.stdout
+
+
+_BL_RX = re.compile(r"\bbl\s+([A-Za-z_][A-Za-z0-9_]*)")
+_REF_RX = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)@(?:ha|h|l)\b")
+
+
+def collect_referenced_symbols(asm_text: str) -> list[str]:
+    """Return external symbols referenced by branch+link or @ha/@l relocations."""
+    syms: set[str] = set()
+    for line in asm_text.splitlines():
+        # Strip the `/* ... */` byte-comment prefix dtk emits
+        body = re.sub(r"^/\*[^*]*\*/", "", line).strip()
+        for rx in (_BL_RX, _REF_RX):
+            for m in rx.finditer(body):
+                syms.add(m.group(1))
+    return sorted(syms)
+
+
+_DECL_INDEX_PATH = ROOT / "build-linux" / "permute_decl_index.json"
+# Match a typical C declaration: identifier name followed by `(` or terminating `;`.
+# Captures the leading identifier-like token so we key the index by it.
+_DECL_TOKEN_RX = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b")
+
+
+_LEADING_COMMENT_RX = re.compile(r"^\s*(?:/\*[^*]*\*/\s*)*")
+
+
+def _looks_like_declaration(line: str, symbol: str) -> bool:
+    """Heuristic: does `line` declare `symbol` (vs use it in a call/expression)?
+
+    Strips leading whitespace and `/* ... */` doc comments; the remainder of a
+    declaration starts with a return type / storage class, not the symbol
+    itself. So if the first identifier-like token after stripping IS the
+    symbol, we treat it as a call site and reject it.
+    """
+    rest = _LEADING_COMMENT_RX.sub("", line)
+    m = _DECL_TOKEN_RX.search(rest)
+    if m is None:
+        return False
+    return m.group(1) != symbol
+
+
+def _build_decl_index() -> dict[str, str]:
+    """Index every function/global declaration in src/ + extern/ by symbol."""
+    found: dict[str, str] = {}
+    search_roots = [SRC, ROOT / "extern" / "dolphin" / "include"]
+    for ext in (".h", ".c"):
+        for root_dir in search_roots:
+            if not root_dir.is_dir():
+                continue
+            for path in root_dir.rglob(f"*{ext}"):
+                try:
+                    text = path.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                for ln, line in enumerate(text.splitlines(), 1):
+                    if not ("(" in line or "extern" in line or line.rstrip().endswith(";")):
+                        continue
+                    for tok in _DECL_TOKEN_RX.findall(line):
+                        if tok in found:
+                            continue
+                        if not re.search(rf"\b{re.escape(tok)}\s*(\(|\[|;)", line):
+                            continue
+                        if not _looks_like_declaration(line, tok):
+                            continue
+                        label = f"{path.relative_to(ROOT).as_posix()}:{ln}"
+                        found[tok] = f"{label}  {line.strip()}"
+    return found
+
+
+def _load_or_build_decl_index() -> dict[str, str]:
+    import json
+    if _DECL_INDEX_PATH.exists():
+        try:
+            return json.loads(_DECL_INDEX_PATH.read_text())
+        except Exception:
+            pass
+    idx = _build_decl_index()
+    _DECL_INDEX_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _DECL_INDEX_PATH.write_text(json.dumps(idx))
+    return idx
+
+
+def grep_symbols(symbols: list[str]) -> dict[str, str]:
+    """Look up each symbol's declaration line via the cached index."""
+    if not symbols:
+        return {}
+    idx = _load_or_build_decl_index()
+    return {sym: idx[sym] for sym in symbols if sym in idx}
+
+
+def run_m2c(func: str) -> str | None:
+    """Run the project's tools/decomp.py to get an m2c starting decompilation.
+
+    Returns the m2c output, or None if it couldn't run (e.g. asm split missing).
+    Skips ctx regeneration if a fresh-enough build/ctx.c already exists, which
+    saves ~5s per call.
+    """
+    decomp = ROOT / "tools" / "decomp.py"
+    if not decomp.exists():
+        return None
+    args = [sys.executable, str(decomp)]
+    # ctx.c is invalidated when any header changes; reuse if it's newer than
+    # all .h files we'd preprocess. decomp.py uses argparse REMAINDER, so
+    # --no-context must come BEFORE the positional function name.
+    ctx_c = ROOT / "build" / "ctx.c"
+    if ctx_c.exists():
+        ctx_mtime = ctx_c.stat().st_mtime
+        try:
+            stale = any(
+                h.stat().st_mtime > ctx_mtime for h in SRC.rglob("*.h")
+            )
+        except OSError:
+            stale = True
+        if not stale:
+            args.append("--no-context")
+    args.append(func)
+    proc = subprocess.run(
+        args,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def find_similar_via_embeddings(asm_path: Path, n: int, exclude: str | None = None) -> list[str]:
+    """Use the embeddings index to find top-N most similar matched functions.
+
+    Returns a list of function names ordered by similarity. Falls back to
+    empty list if the index doesn't exist or the embeddings venv is missing.
+    """
+    index_path = BUILD_LINUX / "embeddings.npz"
+    venv_dir = ROOT / ".venv-embeddings"
+    embed_script = ROOT / "tools" / "embed_index.py"
+    if not index_path.exists():
+        return []
+    # The venv was created from inside WSL; its binaries are Linux ELFs that
+    # Windows file APIs can refuse to stat. So only check that the dir exists.
+    if not venv_dir.is_dir():
+        return []
+
+    asm_wsl = WSL_ROOT + "/" + rel(asm_path).as_posix()
+    # Ask for n+1 in case the top hit is the function itself
+    proc = subprocess.run(
+        [
+            "wsl", "-d", WSL_DISTRO, "--", "bash", "-c",
+            f".venv-embeddings/bin/python tools/embed_index.py query {asm_wsl} --top {n + 1}",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        return []
+    names: list[str] = []
+    for line in proc.stdout.splitlines():
+        parts = line.strip().split("\t")
+        if len(parts) == 2 and parts[1] != exclude:
+            names.append(parts[1])
+    return names[:n]
+
+
+def _extract_function_pair(name: str) -> tuple[str, str] | None:
+    """Find a matched function by name and return (asm, c_body) or None."""
+    c_file = _find_c_file_by_symbol(name)
+    if c_file is None:
+        return None
+    presplit = _presplit_asm(c_file)
+    if presplit is None:
+        return None
+    asm_text = presplit.read_text(encoding="utf-8", errors="replace")
+    asm_match = re.search(
+        rf"^\.fn\s+{re.escape(name)},\s*\w+\s*\n(.*?)^\.endfn\s+{re.escape(name)}",
+        asm_text,
+        re.DOTALL | re.MULTILINE,
+    )
+    if not asm_match:
+        return None
+    asm_body = asm_match.group(1).strip()
+    asm_lines = asm_body.splitlines()
+    if len(asm_lines) > 30:
+        asm_lines = asm_lines[:30] + [f"  (... {len(asm_lines) - 30} more lines)"]
+    asm_short = "\n".join(asm_lines)
+
+    c_text = c_file.read_text(encoding="utf-8", errors="replace")
+    fn_def_rx = re.compile(
+        rf"^[a-zA-Z_][\w\s\*]*?\b{re.escape(name)}\s*\([^;)]*\)\s*\n?\s*\{{",
+        re.MULTILINE,
+    )
+    m = fn_def_rx.search(c_text)
+    if not m:
+        return (asm_short, "(C definition not found)")
+    body_start = c_text.find("{", m.end() - 1)
+    if body_start < 0:
+        return (asm_short, "(C definition unparseable)")
+    depth = 0
+    for i in range(body_start, len(c_text)):
+        if c_text[i] == "{":
+            depth += 1
+        elif c_text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return (asm_short, c_text[m.start():i + 1])
+    return (asm_short, "(C definition unterminated)")
+
+
+def find_examples(c_file: Path, target_func: str, n: int = 3) -> list[tuple[str, str]]:
+    """Find up to `n` already-decompiled function pairs (asm, C) from the same TU.
+
+    Strategy: parse the .c file for function definitions, parse the corresponding
+    pre-split asm for matching `.fn` blocks. Skip the target function. Return
+    pairs in source order.
+    """
+    pairs: list[tuple[str, str]] = []
+    try:
+        c_text = c_file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return pairs
+
+    presplit = _presplit_asm(c_file)
+    if presplit is None:
+        return pairs
+    asm_text = presplit.read_text(encoding="utf-8", errors="replace")
+
+    fn_def_rx = re.compile(
+        r"^[a-zA-Z_][\w\s\*]*?\b([a-zA-Z_]\w*)\s*\([^;)]*\)\s*\n?\s*\{",
+        re.MULTILINE,
+    )
+    asm_rx_template = r"^\.fn\s+{name},\s*\w+\s*\n(.*?)^\.endfn\s+{name}"
+
+    for m in fn_def_rx.finditer(c_text):
+        name = m.group(1)
+        if name == target_func or name in {p[0].split("\n", 1)[0] for p in pairs}:
+            continue
+        # Pull the C body
+        start = m.start()
+        depth = 0
+        body_start = c_text.find("{", m.end() - 1)
+        if body_start < 0:
+            continue
+        i = body_start
+        while i < len(c_text):
+            ch = c_text[i]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    body_end = i + 1
+                    break
+            i += 1
+        else:
+            continue
+        c_body = c_text[start:body_end]
+
+        # Pull the asm
+        asm_match = re.search(
+            asm_rx_template.format(name=re.escape(name)),
+            asm_text,
+            re.DOTALL | re.MULTILINE,
+        )
+        if not asm_match:
+            continue
+        asm_body = asm_match.group(1).strip()
+        # Trim asm to instructions only (drop the byte-comment prefix is fine,
+        # but truncate to ~50 lines to keep examples compact)
+        asm_lines = asm_body.splitlines()
+        if len(asm_lines) > 30:
+            asm_lines = asm_lines[:30] + [f"  (... {len(asm_lines) - 30} more lines)"]
+        asm_short = "\n".join(asm_lines)
+
+        pairs.append((name, f"; asm\n{asm_short}\n\n; c\n{c_body}"))
+        if len(pairs) >= n:
+            break
+    return pairs
+
+
+def cmd_prep(args: argparse.Namespace) -> None:
+    func = args.func
+    c_file = find_c_file(func)
+    print(f"function: {func}")
+    print(f"source:   {rel(c_file).as_posix()}")
+    asm_path, asm_text = disasm_and_extract(c_file, func)
+    n_instructions = sum(1 for line in asm_text.splitlines() if "*/" in line)
+    print(f"asm:      {rel(asm_path).as_posix()} ({n_instructions} instructions)")
+
+    # Compact context: list symbols referenced, with one-line signature each
+    if args.context:
+        refs = collect_referenced_symbols(asm_text)
+        if refs:
+            sigs = grep_symbols(refs)
+            print()
+            print("# referenced symbols:")
+            for sym in refs:
+                line = sigs.get(sym)
+                if line:
+                    print(f"  {sym:30s} ->{line}")
+                else:
+                    print(f"  {sym:30s} ->(not found in src/)")
+
+    if args.m2c:
+        print()
+        print("# m2c starting decompilation:")
+        out = run_m2c(func)
+        if out is None:
+            print("  (m2c failed — needs build/GALE01/asm/ + build/ctx.c)")
+        else:
+            # Strip the double blank lines m2c emits
+            sys.stdout.write(re.sub(r"\n{2,}", "\n", out).rstrip() + "\n")
+
+    if args.examples > 0:
+        examples = find_examples(c_file, func, n=args.examples)
+        if examples:
+            print()
+            print(f"# {len(examples)} example(s) of already-matched functions in same TU:")
+            for name, body in examples:
+                print()
+                print(f"## {name}")
+                print(body)
+
+    if args.similar > 0:
+        similar_names = find_similar_via_embeddings(asm_path, args.similar, exclude=func)
+        if not similar_names:
+            print()
+            print("# (--similar requested but no embeddings index found — run `python tools/permute.py index-embeddings` first)")
+        else:
+            print()
+            print(f"# {len(similar_names)} most similar matched function(s) by embedding:")
+            for name in similar_names:
+                pair = _extract_function_pair(name)
+                if pair is None:
+                    print(f"\n## {name} (asm/.c lookup failed)")
+                    continue
+                asm_short, c_body = pair
+                print()
+                print(f"## {name}")
+                print(f"; asm\n{asm_short}\n\n; c\n{c_body}")
+
+    if not args.quiet:
+        print()
+        print(asm_text)
+
+
+OBJDIFF_CLI = ROOT / "build" / "tools" / "objdiff-cli.exe"
+
+
+def cmd_diff(args: argparse.Namespace) -> None:
+    import json
+
+    func = args.func
+    c_file = find_c_file(func)
+    rel_c = rel(c_file)
+    rel_base = Path("build-linux") / "GALE01" / "src" / rel_c.relative_to("src").with_suffix(".o")
+    rel_target = Path("build-linux") / "GALE01" / "obj" / rel_c.relative_to("src").with_suffix(".o")
+    print(f"function: {func}")
+    print(f"target:   {rel_target.as_posix()}")
+    print(f"base:     {rel_base.as_posix()}")
+
+    # Ensure base built (touches user's edits)
+    print("[diff] building base…")
+    rc = wsl(f"ninja {rel_base.as_posix()}").returncode
+    if rc != 0:
+        sys.exit(f"build failed (exit {rc})")
+
+    if not (ROOT / rel_target).exists():
+        sys.exit(f"target object missing: {rel_target} — run a full ninja first")
+
+    # objdiff JSON for the function
+    proc = subprocess.run(
+        [
+            str(OBJDIFF_CLI), "diff",
+            "-1", str(rel_target),
+            "-2", str(rel_base),
+            func,
+            "--format", "json",
+            "-o", "-",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        sys.exit(f"objdiff failed: {proc.stderr.strip()}")
+
+    data = json.loads(proc.stdout)
+
+    # Symbols live at top-level data["left"]/["right"]["symbols"], not inside sections
+    target_syms = data.get("left", {}).get("symbols") or []
+    base_syms = data.get("right", {}).get("symbols") or []
+    target_sym = next((s for s in target_syms if s.get("name") == func), None)
+    base_sym = next((s for s in base_syms if s.get("name") == func), None)
+
+    if target_sym is None:
+        sys.exit(f"function {func} not found in target object {rel_target}")
+    if base_sym is None:
+        print(f"\nmatch: 0% (function not yet in base — needs an implementation in {rel(c_file).as_posix()})")
+        return
+
+    pct = target_sym.get("match_percent")
+    if pct is None:
+        # objdiff sometimes returns None for trivially-matching cases; check base too
+        pct = base_sym.get("match_percent")
+    print(f"\nmatch: {pct}%")
+
+    if pct == 100.0:
+        return
+
+    target_ins = target_sym.get("instructions") or []
+    base_ins = base_sym.get("instructions") or []
+    mismatches: list[str] = []
+    for t, b in zip(target_ins, base_ins):
+        kind = t.get("diff_kind", "NONE")
+        if kind in ("NONE", "EQUAL"):
+            continue
+        addr = t.get("instruction", {}).get("address", "?")
+        text_t = t.get("instruction", {}).get("formatted", "?")
+        text_b = b.get("instruction", {}).get("formatted", "?")
+        mismatches.append(f"  @ {addr:>6}  [{kind}]\n      target: {text_t}\n      base:   {text_b}")
+
+    # Insertions/deletions where one side is empty
+    if len(target_ins) != len(base_ins):
+        mismatches.append(f"  (size mismatch: target={len(target_ins)} base={len(base_ins)} instructions)")
+
+    if mismatches:
+        print(f"mismatches ({len(mismatches)}):")
+        for m in mismatches[:25]:
+            print(m)
+        if len(mismatches) > 25:
+            print(f"  ... and {len(mismatches) - 25} more")
+
+    # Auto-launch permuter in the background if we're close (configurable threshold)
+    # and the user passed --auto-permute. We don't kick it off unconditionally
+    # because permuter only helps for true near-misses; far-off code is wasted CPU.
+    if (
+        getattr(args, "auto_permute", False)
+        and pct is not None
+        and pct < 100.0
+        and len(mismatches) <= args.permute_threshold
+    ):
+        print(f"\n[diff] near-miss ({len(mismatches)} insns off) — launching permuter in background")
+        _launch_permuter_background(c_file, func)
+
+
+def _launch_permuter_background(c_file: Path, func: str) -> None:
+    """Set up nonmatchings/<func>/ if not present, then launch permuter
+    in the background. Logs go to build-linux/permuter-<func>.log.
+    """
+    nm_dir = ROOT / "nonmatchings" / func
+    if not nm_dir.exists():
+        # Run import.py to set up the dir (similar to cmd_permute)
+        asm_path = BUILD_LINUX / f"{func}.s"
+        if not asm_path.exists():
+            disasm_and_extract(c_file, func)
+        rel_c = rel(c_file).as_posix()
+        rel_asm = rel(asm_path).as_posix()
+        cmd = (
+            'PERMUTER_AS="$(pwd)/build-linux/binutils/powerpc-eabi-as -mgekko -mregnames" '
+            "vendor/decomp-permuter/.venv-linux/bin/python vendor/decomp-permuter/import.py "
+            f"{rel_c} {rel_asm}"
+        )
+        rc = wsl(cmd, capture=True).returncode
+        if rc != 0:
+            print(f"[permute] import.py failed (exit {rc}); not launching", file=sys.stderr)
+            return
+        # Rename whatever import.py created (might be -2, -3 etc) to canonical name
+        candidates = sorted(
+            (p for p in (ROOT / "nonmatchings").iterdir() if p.is_dir() and p.name.startswith(func)),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        if candidates and candidates[0] != nm_dir:
+            try:
+                candidates[0].rename(nm_dir)
+            except OSError:
+                nm_dir = candidates[0]
+        fix_compile_sh(nm_dir / "compile.sh")
+
+    log_path = BUILD_LINUX / f"permuter-{func}.log"
+    pid_path = BUILD_LINUX / f"permuter-{func}.pid"
+    runner_path = BUILD_LINUX / f"permuter-{func}-runner.sh"
+    log_wsl = WSL_ROOT + "/" + rel(log_path).as_posix()
+    pid_wsl = WSL_ROOT + "/" + rel(pid_path).as_posix()
+    runner_wsl = WSL_ROOT + "/" + rel(runner_path).as_posix()
+
+    # Self-contained runner script: redirects its own output INSIDE WSL so
+    # the log keeps being written even after Python's wsl.exe parent exits.
+    runner_script = (
+        "#!/usr/bin/env bash\n"
+        f"exec > {shlex_quote(log_wsl)} 2>&1 < /dev/null\n"
+        f"echo $$ > {shlex_quote(pid_wsl)}\n"
+        f"cd {WSL_ROOT}\n"
+        'export PATH="$(pwd)/build-linux/binutils:$PATH"\n'
+        f"exec vendor/decomp-permuter/.venv-linux/bin/python vendor/decomp-permuter/permuter.py "
+        f"{rel(nm_dir).as_posix()}/ -j 4 --show-errors\n"
+    )
+    runner_path.write_bytes(runner_script.encode())
+
+    if pid_path.exists():
+        pid_path.unlink()
+
+    # Spawn wsl as a Popen child of this Python process. Runner script handles
+    # its own log redirection inside WSL, so we don't need stdio plumbing here.
+    DETACHED_PROCESS = 0x00000008
+    CREATE_NEW_PROCESS_GROUP = 0x00000200
+    flags = 0
+    if sys.platform == "win32":
+        flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    proc = subprocess.Popen(
+        [
+            "wsl", "-d", WSL_DISTRO, "--", "bash", "-c",
+            f"chmod +x {runner_wsl} && exec {runner_wsl}",
+        ],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=flags,
+    )
+
+    # Give the runner script a moment to write the WSL-side pidfile
+    import time
+    for _ in range(30):
+        if pid_path.exists() and pid_path.read_text().strip():
+            break
+        time.sleep(0.1)
+    wsl_pid = pid_path.read_text().strip() if pid_path.exists() else "?"
+    # Also stash the Windows-side wsl.exe PID — needed to kill the parent
+    (BUILD_LINUX / f"permuter-{func}.winpid").write_text(str(proc.pid))
+    print(f"[permute] launched permuter (wsl pid {wsl_pid}, win pid {proc.pid})")
+    print(f"[permute] logs: {rel(log_path).as_posix()}")
+    print(f"[permute] stop with: python tools/permute.py permute-stop {func}")
+
+
+def shlex_quote(s: str) -> str:
+    """Single-quote `s` for safe inclusion in a bash command."""
+    return "'" + s.replace("'", "'\"'\"'") + "'"
+
+
+def cmd_permute_stop(args: argparse.Namespace) -> None:
+    """Kill a backgrounded permuter run started by `diff --auto-permute`."""
+    pid_path = BUILD_LINUX / f"permuter-{args.func}.pid"
+    winpid_path = BUILD_LINUX / f"permuter-{args.func}.winpid"
+    killed = []
+    if pid_path.exists():
+        pid = pid_path.read_text().strip()
+        wsl(f"kill {pid} 2>&1; pkill -P {pid} 2>&1; true", capture=True)
+        killed.append(f"wsl pid {pid}")
+        pid_path.unlink(missing_ok=True)
+    if winpid_path.exists():
+        winpid = winpid_path.read_text().strip()
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", winpid], capture_output=True)
+        killed.append(f"win pid {winpid}")
+        winpid_path.unlink(missing_ok=True)
+    if not killed:
+        sys.exit(f"no pidfiles for {args.func} — was permuter launched?")
+    print(f"[permute-stop] killed {', '.join(killed)}")
+
+
+def cmd_picker(args: argparse.Namespace) -> None:
+    """List undecompiled or in-progress functions sorted by difficulty estimate.
+
+    Difficulty proxy: instruction count primarily, with a small bonus for
+    presence of float / jump-table instructions. Uses build-linux/.../report.json
+    which is regenerated on every ninja run.
+    """
+    import json
+
+    report_paths = [
+        BUILD_LINUX / "GALE01" / "report.json",
+        ROOT / "build" / "GALE01" / "report.json",
+    ]
+    report_path = next((p for p in report_paths if p.exists()), None)
+    if report_path is None:
+        sys.exit("no report.json found — run ninja at least once")
+    data = json.loads(report_path.read_text())
+
+    rows: list[tuple[float, dict]] = []
+    for unit in data.get("units", []):
+        unit_name = unit.get("name", "")
+        for fn in unit.get("functions", []) or []:
+            pct = fn.get("fuzzy_match_percent", 0.0)
+            size_bytes = int(fn.get("size", 0))
+
+            if args.mode == "untouched" and pct >= 99.99:
+                continue
+            if args.mode == "untouched" and pct > 0.01:
+                continue
+            if args.mode == "in_progress" and (pct >= 99.99 or pct < 0.01):
+                continue
+            if args.max_size is not None and size_bytes > args.max_size:
+                continue
+
+            rows.append((size_bytes, {
+                "name": fn.get("name"),
+                "size": size_bytes,
+                "pct": pct,
+                "unit": unit_name,
+            }))
+
+    rows.sort(key=lambda r: r[0])
+
+    print(f"# {len(rows)} {args.mode} functions (showing first {args.limit})")
+    print(f"{'instructions':>12}  {'match%':>7}  function name")
+    for _, r in rows[: args.limit]:
+        ins = r["size"] // 4
+        unit_short = r["unit"].replace("main/", "")
+        print(f"{ins:>12d}  {r['pct']:>6.1f}%  {r['name']}  ({unit_short})")
+
+
+def cmd_check(args: argparse.Namespace) -> None:
+    print("[check] ninja…")
+    res = wsl("ninja", capture=True)
+    out = res.stdout + res.stderr
+    sys.stdout.write(res.stdout)
+    sys.stderr.write(res.stderr)
+    if "main.dol: OK" in out:
+        print("\nSHA1 OK")
+    elif "FAILED" in out or res.returncode != 0:
+        print("\nSHA1 FAILED", file=sys.stderr)
+        sys.exit(1)
+    else:
+        print(f"\nninja exited {res.returncode}")
+        sys.exit(res.returncode)
+
+
+_CMD_LINE_RX = re.compile(r"^(.*?)(?:\s+'?&&'?\s+.*)?$")
+
+
+def fix_compile_sh(path: Path) -> None:
+    """Strip the trailing `&& transform_dep.py ...` and add the input/output args."""
+    text = path.read_text()
+    fixed = []
+    changed = False
+    for line in text.splitlines():
+        if "transform_dep" in line and "&&" in line:
+            head = re.split(r"\s+'?&&'?\s+", line, maxsplit=1)[0]
+            line = f'{head} "$INPUT" -o "$OUTPUT"'
+            changed = True
+        fixed.append(line)
+    if changed:
+        # Force LF — script runs in WSL bash and CRLF breaks the shebang
+        path.write_bytes(("\n".join(fixed) + "\n").encode())
+
+
+def cmd_permute(args: argparse.Namespace) -> None:
+    func = args.func
+    c_file = find_c_file(func)
+    asm_path = BUILD_LINUX / f"{func}.s"
+    if not asm_path.exists():
+        # Run prep automatically
+        print(f"[permute] no extracted asm — running prep first")
+        asm_path, _ = disasm_and_extract(c_file, func)
+
+    rel_c = rel(c_file).as_posix()
+    rel_asm = rel(asm_path).as_posix()
+
+    # Clean up any stale -N collision dirs
+    nm_root = ROOT / "nonmatchings"
+    nm_root.mkdir(exist_ok=True)
+
+    cmd = (
+        'PERMUTER_AS="$(pwd)/build-linux/binutils/powerpc-eabi-as -mgekko -mregnames" '
+        "vendor/decomp-permuter/.venv-linux/bin/python vendor/decomp-permuter/import.py "
+        f"{rel_c} {rel_asm}"
+    )
+    print(f"[permute] importing {func}…")
+    rc = wsl(cmd).returncode
+    if rc != 0:
+        sys.exit(f"import.py failed (exit {rc})")
+
+    # Pick the most recently created dir starting with func
+    candidates = sorted(
+        (p for p in nm_root.iterdir() if p.is_dir() and p.name.startswith(func)),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    if not candidates:
+        sys.exit("import.py did not create a nonmatchings dir")
+    nm_dir = candidates[0]
+    print(f"[permute] dir: {rel(nm_dir).as_posix()}")
+
+    fix_compile_sh(nm_dir / "compile.sh")
+    print(f"[permute] fixed compile.sh")
+
+    # Smoke test
+    smoke = wsl(
+        f'bash {rel(nm_dir / "compile.sh").as_posix()} '
+        f'{rel(nm_dir / "base.c").as_posix()} -o /tmp/permute_smoke.o',
+        capture=True,
+    )
+    if smoke.returncode != 0:
+        print("[permute] WARNING: smoke compile failed", file=sys.stderr)
+        sys.stderr.write(smoke.stderr)
+    else:
+        print("[permute] smoke compile OK")
+
+    run_cmd = (
+        f'wsl -d {WSL_DISTRO} -- bash -lc \'cd {WSL_ROOT} && '
+        f'PATH="$(pwd)/build-linux/binutils:$PATH" '
+        f"vendor/decomp-permuter/.venv-linux/bin/python vendor/decomp-permuter/permuter.py "
+        f'{rel(nm_dir).as_posix()}/ -j 4 --show-errors\''
+    )
+    print()
+    print("To run permuter:")
+    print(f"  {run_cmd}")
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    pp = sub.add_parser("prep", help="extract a function's asm")
+    pp.add_argument("func")
+    pp.add_argument("-q", "--quiet", action="store_true", help="don't dump asm to stdout")
+    pp.add_argument(
+        "--no-context",
+        dest="context",
+        action="store_false",
+        help="skip the referenced-symbols summary",
+    )
+    pp.add_argument(
+        "--m2c",
+        action="store_true",
+        help="also run m2c (via tools/decomp.py) to print a starting decompilation",
+    )
+    pp.add_argument(
+        "--examples",
+        type=int,
+        default=0,
+        metavar="N",
+        help="show N already-matched functions from the same TU as in-context examples",
+    )
+    pp.add_argument(
+        "--similar",
+        type=int,
+        default=0,
+        metavar="N",
+        help="show N most-similar matched functions via embeddings (requires `index-embeddings` first)",
+    )
+    pp.set_defaults(handler=cmd_prep, context=True)
+
+    pie = sub.add_parser("index-embeddings", help="build the function-similarity embeddings index (~30 min, one-time)")
+    pie.set_defaults(handler=lambda args: subprocess.run(
+        [
+            "wsl", "-d", WSL_DISTRO, "--", "bash", "-c",
+            "cd /mnt/c/Users/david/projects/melee && .venv-embeddings/bin/python tools/embed_index.py build",
+        ],
+        cwd=ROOT,
+    ))
+
+    pd = sub.add_parser("diff", help="show match% and mismatched instructions for a function")
+    pd.add_argument("func")
+    pd.add_argument(
+        "--auto-permute",
+        action="store_true",
+        help="if match%% < 100 and within --permute-threshold mismatches, launch permuter in background",
+    )
+    pd.add_argument(
+        "--permute-threshold",
+        type=int,
+        default=15,
+        help="max mismatched instructions to consider a near-miss (default 15)",
+    )
+    pd.set_defaults(handler=cmd_diff)
+
+    pps = sub.add_parser("permute-stop", help="stop a backgrounded permuter run")
+    pps.add_argument("func")
+    pps.set_defaults(handler=cmd_permute_stop)
+
+    ppk = sub.add_parser("picker", help="list undecompiled functions sorted by difficulty")
+    ppk.add_argument("--limit", type=int, default=30, help="max results (default 30)")
+    ppk.add_argument("--max-size", type=int, default=None, help="max size in bytes")
+    ppk.add_argument(
+        "--mode",
+        choices=["untouched", "in_progress", "all"],
+        default="untouched",
+        help="untouched=0%% match, in_progress=between 0%% and 100%%, all=both",
+    )
+    ppk.set_defaults(handler=cmd_picker)
+
+    pc = sub.add_parser("check", help="run ninja and report SHA1 status")
+    pc.set_defaults(handler=cmd_check)
+
+    pm = sub.add_parser("permute", help="import a function into permuter")
+    pm.add_argument("func")
+    pm.set_defaults(handler=cmd_permute)
+
+    args = p.parse_args()
+    args.handler(args)
+
+
+if __name__ == "__main__":
+    main()
