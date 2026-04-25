@@ -17,6 +17,7 @@
 #include "gr/ground.h"
 #include "gr/grzakogenerator.h"
 #include "gr/inlines.h"
+#include "gr/types.h"
 #include "it/it_266F.h"
 #include "it/it_26B1.h"
 #include "it/it_2725.h"
@@ -97,20 +98,28 @@ StageCallbacks grCs_803E0FF4[21] = {
       grCastle_801CF74C, 0 },
 };
 
-StageData grCs_803E11A4 = {
-    CASTLE,
-    grCs_803E0FF4,
-    "/GrCs.dat",
-    grCastle_801CD37C,
-    grCastle_801CD338,
-    grCastle_801CD4A0,
-    grCastle_801CD4A4,
-    grCastle_801CD4C8,
-    grCastle_801D0B04,
-    grCastle_801D0B0C,
-    (1 << 0),
-    grCs_803E0FE8,
-    2,
+static struct {
+    StageData stage_data;
+    char osr_format[36];
+    char osr_file[12];
+} grCs_803E11A4 = {
+    {
+        CASTLE,
+        grCs_803E0FF4,
+        "/GrCs.dat",
+        grCastle_801CD37C,
+        grCastle_801CD338,
+        grCastle_801CD4A0,
+        grCastle_801CD4A4,
+        grCastle_801CD4C8,
+        grCastle_801D0B04,
+        grCastle_801D0B0C,
+        (1 << 0),
+        grCs_803E0FE8,
+        2,
+    },
+    "%s:%d: couldn t get gobj(id=%d)\n",
+    "grcastle.c",
 };
 
 typedef struct grCastleParams_Entry {
@@ -339,7 +348,7 @@ HSD_GObj* grCastle_801CD4D0(int gobj_id)
         }
 
     } else {
-        OSReport("%s:%d: couldn t get gobj(id=%d)\n", "grcastle.c", 297,
+        OSReport(grCs_803E11A4.osr_format, grCs_803E11A4.osr_file, 297,
                  gobj_id);
     }
 
