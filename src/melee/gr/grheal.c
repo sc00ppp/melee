@@ -17,6 +17,7 @@
 #include "gr/ground.h"
 #include "gr/grzakogenerator.h"
 #include "gr/stage.h"
+#include "gr/types.h"
 #include "gm/gm_1832.h"
 #include "it/it_26B1.h"
 #include "it/types.h"
@@ -76,20 +77,26 @@ static StageCallbacks grHeal_803E8454[] = {
     },
 };
 
-static StageData grHeal_803E84C4 = {
-    HEAL,
-    grHeal_803E8454,
-    "/GrHe.dat",
-    grHeal_8021EF3C,
-    grHeal_8021EF38,
-    grHeal_8021EFBC,
-    grHeal_8021EFC0,
-    grHeal_8021EFE4,
-    grHeal_8021F830,
-    grHeal_8021F838,
-    1,
-    0,
-    0,
+static struct {
+    StageData stage_data;
+    char osr_format[36];
+} grHeal_803E84C4 = {
+    {
+        HEAL,
+        grHeal_803E8454,
+        "/GrHe.dat",
+        grHeal_8021EF3C,
+        grHeal_8021EF38,
+        grHeal_8021EFBC,
+        grHeal_8021EFC0,
+        grHeal_8021EFE4,
+        grHeal_8021F830,
+        grHeal_8021F838,
+        1,
+        0,
+        0,
+    },
+    "%s:%d: couldn t get gobj(id=%d)\n",
 };
 
 static char grHeal_803E851C[0x2C] = {
@@ -156,7 +163,7 @@ Ground_GObj* grHeal_8021EFEC(u32 idx)
         }
 
     } else {
-        OSReport("%s:%d: couldn t get gobj(id=%d)\n", __FILE__, 273, idx);
+        OSReport(grHeal_803E84C4.osr_format, grHeal_803E851C, 273, idx);
     }
 
     return gobj;
