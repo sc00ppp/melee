@@ -925,7 +925,7 @@ s32 grGreatBay_801F62F8(s32 current)
         } else if ((rand = rand - attr->kame_dir_prob[3]) < 0) {
             result = 3;
         } else {
-            HSD_ASSERT(1277, (rand - attr->kame_dir_prob[3]) * 0);
+            HSD_ASSERTMSG(1277, (rand - attr->kame_dir_prob[3]) * 0, "0");
         }
 
         if (current != result) {
