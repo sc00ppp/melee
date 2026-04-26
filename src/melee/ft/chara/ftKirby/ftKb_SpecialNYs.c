@@ -1161,13 +1161,13 @@ void ftKb_SpecialNMs_8010BC90(Fighter_GObj* gobj)
     Fighter_ChangeMotionState(gobj, i, 0x3200U, 0.0f, 1.0f, 0.0f, NULL);
 }
 
+
 void ftKb_MsSpecialNEnd_Anim(Fighter_GObj* gobj)
 {
     Fighter* fp = GET_FIGHTER(gobj);
     ftKb_DatAttrs* da = fp->dat_attrs;
     struct ftKb_SpecialNMs_DatAttrs* ms_da;
     s32 i;
-    HitCapsule* hit;
     PAD_STACK(24);
     if ((s32) fp->fv.kb.hat.kind == FTKIND_MARS) {
         ms_da = &da->ms;
@@ -1175,17 +1175,17 @@ void ftKb_MsSpecialNEnd_Anim(Fighter_GObj* gobj)
         ms_da = &da->fe;
     }
     if (fp->cmd_vars[0] == 0U) {
-        hit = fp->x914;
+        u8* walker = (u8*) fp;
         i = 0;
         do {
-            if ((s32) hit->state == 1) {
-                f32 dmg = (f32) (ms_da->base_damage +
+            if ((s32) ((HitCapsule*) (walker + 0x914))->state == 1) {
+                f32 dmg = (f32) ((s32) ms_da->base_damage +
                                  (fp->mv.kb.specialhi.x0 / 30) *
-                                     ms_da->additional_damage_per_iteration);
-                ftColl_8007ABD0(hit, (u32) dmg, gobj);
+                                     (s32) ms_da->additional_damage_per_iteration);
+                ftColl_8007ABD0((HitCapsule*) (walker + 0x914), (u32) dmg, gobj);
             }
             i += 1;
-            hit = (HitCapsule*) ((u8*) hit + sizeof(HitCapsule));
+            walker += sizeof(HitCapsule);
         } while (i < 4);
     }
     if (!ftAnim_IsFramesRemaining(gobj)) {
@@ -1199,7 +1199,7 @@ void ftKb_MsSpecialAirNEnd_Anim(Fighter_GObj* gobj)
     s32 i;
     ftKb_DatAttrs* da = fp->dat_attrs;
     struct ftKb_SpecialNMs_DatAttrs* ms_da;
-    HitCapsule* hit;
+    Fighter* iter;
     PAD_STACK(24);
     if ((s32) fp->fv.kb.hat.kind == FTKIND_MARS) {
         ms_da = &da->ms;
@@ -1207,17 +1207,17 @@ void ftKb_MsSpecialAirNEnd_Anim(Fighter_GObj* gobj)
         ms_da = &da->fe;
     }
     if (fp->cmd_vars[0] == 0U) {
-        hit = fp->x914;
+        iter = fp;
         i = 0;
         do {
-            if ((s32) hit->state == 1) {
-                f32 dmg = (f32) (ms_da->base_damage +
-                                 (fp->mv.kb.specialhi.x0 / 30) *
-                                     ms_da->additional_damage_per_iteration);
-                ftColl_8007ABD0(hit, (u32) dmg, gobj);
+            if ((s32) iter->x914[0].state == 1) {
+                f32 dmg = (f32) (s32) (ms_da->base_damage +
+                                       (fp->mv.kb.specialhi.x0 / 30) *
+                                           ms_da->additional_damage_per_iteration);
+                ftColl_8007ABD0(iter->x914, (u32) dmg, gobj);
             }
             i += 1;
-            hit = (HitCapsule*) ((u8*) hit + sizeof(HitCapsule));
+            iter = (Fighter*) ((u8*) iter + sizeof(HitCapsule));
         } while (i < 4);
     }
     if (!ftAnim_IsFramesRemaining(gobj)) {
@@ -1258,11 +1258,12 @@ void ftKb_SpecialNPe_8010BF90(Fighter_GObj* gobj)
     Fighter* fp = GET_FIGHTER(gobj);
     s32 msid;
     PAD_STACK(16);
-    if (fp->cmd_vars[0] == 0) {
-        msid = (fp->fv.kb.hat.kind == FTKIND_MARS) ? ftKb_MS_MsSpecialAirNEnd0
-                                                   : ftKb_MS_FeSpecialAirNEnd0;
+    if (((Fighter*) gobj->user_data)->cmd_vars[0] == 0) {
+        msid = (((Fighter*) gobj->user_data)->fv.kb.hat.kind == FTKIND_MARS)
+                   ? ftKb_MS_MsSpecialAirNEnd0
+                   : ftKb_MS_FeSpecialAirNEnd0;
     } else {
-        msid = (fp->fv.kb.hat.kind == FTKIND_MARS)
+        msid = (((Fighter*) gobj->user_data)->fv.kb.hat.kind == FTKIND_MARS)
                    ? ftKb_MS_MsSpecialAirNEnd0 + 1
                    : ftKb_MS_FeSpecialAirNEnd0 + 1;
     }
