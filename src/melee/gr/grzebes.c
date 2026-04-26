@@ -195,6 +195,10 @@ bool grZebes_801D8550(void)
     return false;
 }
 
+s16 grZe_803E1A10[16] = {
+    1, 6, 21, 4, 6, 14, 3, 6, 1, 2, 7, 6, 5, 7, 1, 0,
+};
+
 StageCallbacks grZe_callbacks[] = {
     { NULL, NULL, NULL, NULL, { 0 } }, { NULL, NULL, NULL, NULL, { 0 } },
     { NULL, NULL, NULL, NULL, { 0 } }, { NULL, NULL, NULL, NULL, { 0 } },
@@ -202,6 +206,24 @@ StageCallbacks grZe_callbacks[] = {
     { NULL, NULL, NULL, NULL, { 0 } }, { NULL, NULL, NULL, NULL, { 0 } },
     { NULL, NULL, NULL, NULL, { 0 } }, { NULL, NULL, NULL, NULL, { 0 } },
     { NULL, NULL, NULL, NULL, { 0 } }, { NULL, NULL, NULL, NULL, { 0 } },
+};
+
+char grZe_803E1B20[] = "/GrZe.dat";
+
+StageData grZe_803E1B2C = {
+    8,
+    grZe_callbacks,
+    grZe_803E1B20,
+    grZebes_801D84A4,
+    grZebes_801D84A0,
+    grZebes_801D8528,
+    grZebes_801D852C,
+    grZebes_801D8550,
+    grZebes_801DCCB8,
+    grZebes_801DCCC0,
+    1,
+    (S16Vec3*) grZe_803E1A10,
+    5,
 };
 
 Ground_GObj* grZebes_801D8558(int id)
