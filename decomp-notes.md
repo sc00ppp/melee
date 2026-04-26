@@ -67,6 +67,31 @@ the last few mismatches.
 - **Tried:** `u8 _[4]` padding (grew frame wrong direction), inlining `lbArchive_LoadArchive` body (broke register allocation entirely). Both reverted.
 - **Likely fix:** permuter (registered allocation territory). Sibling `lbArchive_800171CC` is structurally identical (only difference: calls `lbArchive_vLoadSections` vs `_vLoadSectionsFatal`) — same fix should apply once found.
 
+## lb_8001BE30 + lb_8001BF04 + lb_8001BB48 (`src/melee/lb/lbcardnew.c`) — paired stack frame size
+
+- **Tags:** `stack-offset`, `frame-size`, `paired-siblings`
+- **Best fuzzy:** 99.91% / 99.91% / 96.15% (Opus subagent — cluster permuter dispatched on BE30)
+- **Diagnosis:** Stack frame size delta — target wants `0x40`, base produces `0x48` (8 bytes excess from mwcc temp/spill behavior, not source shape). All three siblings share the same `setup_task(N, M) + assignments` pattern. BB48 also has register-naming diffs on top.
+- **Tried (BE30):** `u8 _[8]` pad and hoisting `task` local — both pushed frame to `0x50` (wrong direction). Reverted.
+- **Likely fix:** if permuter finds the right shape for BE30, it should port directly to BF04 (identical structure). BB48 is more complex but shares the stack-size delta. `lb_8001BA44` is a thin wrapper, unrelated.
+
+## ftCo_80093BC0 (`src/melee/ft/chara/ftCommon/ftCo_Guard.c`) — stack-offset + float-literal
+
+- **Tags:** `stack-offset`, `float-literal`
+- **Best fuzzy:** 99.91% (Opus subagent — cluster permuter dispatched)
+- **Diagnosis:** 10 mismatches across two issues:
+  1. AbsorbDesc stack offset shifted by +4 (target `r1+0x14`, ours `r1+0x10`) from inlined `ftCo_80092450`.
+  2. Float constants `1.0f`/`0.0f` use named SDA2 globals `ftCo_804D8568`/`ftCo_804D8538` in target vs anonymous `@289`/`@212` literal pool in ours.
+- **Tried:** `u8 _[4] = {0}` filler — mwcc optimized away, no change. Cluster permuter dispatched.
+- **Likely fix:** declare named float globals matching `ftCo_804D8538/8568` and refer to them; permuter for the stack-offset side.
+
+## Exception_ReportStackTrace (`src/sysdolphin/baselib/particle.c`)
+
+- **Tags:** `tu-data-osreport`, `data-symbols-missing`
+- **Best fuzzy:** 99.94% (Opus subagent — escalated, no commit)
+- **Diagnosis:** 5 ARG_MISMATCH on the OSReport string-pool anchor. Target anchors via existing `lbl_8040AB00` with offsets `0x8CC/0x904/0x924`; base anchors via `...data.0` with offsets `0x5B4/0x5E0/0x600`. Function source is correct.
+- **Likely fix:** merge surrounding data declarations + the OSReport format strings into one combined struct so mwcc anchors via `lbl_8040AB00`. Multi-symbol restructure, beyond single-function scope. Similar to gr/ TU-data pattern but with a different anchor symbol.
+
 ## DevText_Create (`src/melee/if/textlib.c`) — cross-TU refactor
 
 - **Tags:** `cross-tu-globals`
