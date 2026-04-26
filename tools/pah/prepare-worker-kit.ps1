@@ -1,5 +1,6 @@
 param(
-    [string] $KitDir = "build-linux\pah-worker-kit"
+    [string] $KitDir = "build-linux\pah-worker-kit",
+    [string] $ServerAddress = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,7 +25,25 @@ if (Test-Path $KitPath) {
 New-Item -ItemType Directory -Force -Path (Join-Path $KitPath "tools") | Out-Null
 Copy-Item -LiteralPath (Join-Path $RepoRoot "tools\pah") `
     -Destination (Join-Path $KitPath "tools\pah") -Recurse
-Copy-Item -LiteralPath $PahConf -Destination (Join-Path $KitPath "pah.conf")
+$KitPahConf = Join-Path $KitPath "pah.conf"
+Copy-Item -LiteralPath $PahConf -Destination $KitPahConf
+
+if ($ServerAddress) {
+    $Config = Get-Content -LiteralPath $KitPahConf
+    $Updated = $false
+    $Config = $Config | ForEach-Object {
+        if ($_ -match '^\s*server_address\s*=') {
+            $Updated = $true
+            "server_address = `"$ServerAddress`""
+        } else {
+            $_
+        }
+    }
+    if (-not $Updated) {
+        $Config += "server_address = `"$ServerAddress`""
+    }
+    $Config | Set-Content -LiteralPath $KitPahConf
+}
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "bootstrap-worker.ps1") `
     -Destination (Join-Path $KitPath "bootstrap-worker.ps1")
 

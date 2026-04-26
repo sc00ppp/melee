@@ -1,21 +1,19 @@
 param(
     [int] $Port = 8123,
     [string] $KitDir = "build-linux\pah-worker-kit",
-    [string] $BootstrapBaseUrl = "https://raw.githubusercontent.com/davidfeira/meleeDecomp/master"
+    [string] $BootstrapBaseUrl = "https://raw.githubusercontent.com/davidfeira/meleeDecomp/master",
+    [string] $ServerAddress = ""
 )
 
 $ErrorActionPreference = "Stop"
-
-& (Join-Path $PSScriptRoot "prepare-worker-kit.ps1") -KitDir $KitDir
-
-$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
-$KitPath = (Resolve-Path (Join-Path $RepoRoot $KitDir)).Path
 
 try {
     $Addresses = Get-NetIPAddress -AddressFamily IPv4 |
         Where-Object {
             $_.IPAddress -notlike "127.*" -and
             $_.IPAddress -notlike "169.254.*" -and
+            $_.IPAddress -notlike "172.*" -and
+            $_.IPAddress -notlike "192.168.56.*" -and
             $_.PrefixOrigin -ne "WellKnown"
         } |
         Select-Object -ExpandProperty IPAddress
@@ -33,6 +31,21 @@ try {
 
 if (-not $Addresses) {
     $Addresses = @("<controller-lan-ip>")
+}
+
+if (-not $ServerAddress -and $Addresses.Count -eq 1 -and $Addresses[0] -ne "<controller-lan-ip>") {
+    $ServerAddress = "$($Addresses[0]):12321"
+}
+
+& (Join-Path $PSScriptRoot "prepare-worker-kit.ps1") -KitDir $KitDir -ServerAddress $ServerAddress
+
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$KitPath = (Resolve-Path (Join-Path $RepoRoot $KitDir)).Path
+
+if ($ServerAddress) {
+    Write-Host "Worker kit server_address: $ServerAddress"
+} else {
+    Write-Warning "Worker kit is using the server_address already present in pah.conf."
 }
 
 Write-Host ""

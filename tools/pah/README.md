@@ -145,6 +145,14 @@ small worker kit:
 .\tools\pah\serve-worker-kit.ps1
 ```
 
+If controller state already exists, you can skip reinitializing and pass the LAN
+address when serving the worker kit:
+
+```powershell
+.\tools\pah\start-controller.ps1 -Detach
+.\tools\pah\serve-worker-kit.ps1 -ServerAddress "192.168.x.x:12321"
+```
+
 `serve-worker-kit.ps1` prints a PowerShell one-liner for the laptop. Run that
 one-liner on the Windows worker laptop. It will:
 
