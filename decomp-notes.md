@@ -54,6 +54,12 @@ the last few mismatches.
 - **Blocker:** 3 remaining stack-offset shifts (4 bytes off — target sp+0x10, ours sp+0xc): `addi r6, r1, 0x4` should be `0x8`, `addi r28, r1, 0xc` should be `0x10`, plus a related `subi`. The depths-related local needs to start at `r1+0x10` instead of `r1+0xc`. mwcc DSE eats unused locals so padding doesn't help.
 - **Likely fix:** permuter — this is stack-allocation noise.
 
+## grIceMt_801F71E8 (`src/melee/gr/gricemt.c`) — TU-wide problem
+
+- **Best fuzzy:** 99.95% (Opus subagent, attempted gr/ pattern, no improvement)
+- **Diagnosis:** NOT a single-function fix. The whole TU has ~1.1KB of missing data symbols — `grIm_803E40B0` should span 0x494 bytes (target) but source has only 30 bytes. This pushes ALL downstream symbols (`grIm_803E4544`, `grIm_803E4718`, format strings, etc) to wrong offsets, rippling through 20+ functions in this TU that are all below 100%.
+- **Likely fix:** wholesale data section RE — populate `grIm_803E40B0` (s16 array per usage pattern), `grIm_803E4544` (0x1B4 bytes of s16 indices), and the actual StageData fields. Single-function attempts here are doomed; needs a multi-function effort.
+
 ## grOldPupupu_802108B4 (`src/melee/gr/groldpupupu.c`)
 
 - **Best fuzzy:** 92.65% (Haiku subagent attempted, reverted)
