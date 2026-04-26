@@ -17,6 +17,8 @@ void lbArq_80014AC4(lbArqHandle* handle)
 
     intr = OSDisableInterrupts();
 
+    if ((global && global) && global) {}
+
     /* Remove from current list (indexed by state) */
     prev = &global->list[node->state];
     while (*prev != node) {
