@@ -1213,6 +1213,8 @@ def cmd_reap(args: argparse.Namespace) -> None:
     silent_cap = args.silent_cap_min * 60
     actions: list[tuple[str, str, bool]] = []  # (func, reason, did_kill)
 
+    aggressive = getattr(args, "aggressive", False)
+
     for func, pid, is_cluster in active:
         pid_path = BUILD_LINUX / f"permuter-{func}.pid"
         log_path = BUILD_LINUX / f"permuter-{func}.log"
@@ -1222,9 +1224,13 @@ def cmd_reap(args: argparse.Namespace) -> None:
         out_age = (now - out_mtime) if out_mtime else float("inf")
 
         reason: Optional[str] = None
-        if wall_age > wall_cap:
+        if aggressive:
+            cur_fuzzy = _current_fuzzy_pct(func)
+            if cur_fuzzy is not None and cur_fuzzy >= 100.0:
+                reason = "already-matched (report.json fuzzy=100%)"
+        if reason is None and wall_age > wall_cap:
             reason = f"wall-clock {wall_age/60:.0f}min > {args.wall_cap_min}min cap"
-        elif log_age > silent_cap and out_age > silent_cap:
+        elif reason is None and log_age > silent_cap and out_age > silent_cap:
             reason = (f"silent {min(log_age, out_age)/60:.0f}min "
                       f"(no log + no new outputs)")
 
@@ -1242,6 +1248,25 @@ def cmd_reap(args: argparse.Namespace) -> None:
     if not actions:
         print(f"[reap] all {len(active)} permuters within budgets "
               f"(wall<{args.wall_cap_min}min, silent<{args.silent_cap_min}min)")
+
+    # Aggressive: also clean up stale .dispatched markers for matched funcs
+    if aggressive and not args.dry_run:
+        nm_root = ROOT / "nonmatchings"
+        cleaned = 0
+        if nm_root.is_dir():
+            for nm in nm_root.iterdir():
+                marker = nm / ".dispatched"
+                if not marker.exists():
+                    continue
+                cur_fuzzy = _current_fuzzy_pct(nm.name)
+                if cur_fuzzy is not None and cur_fuzzy >= 100.0:
+                    try:
+                        marker.unlink()
+                        cleaned += 1
+                    except OSError:
+                        pass
+        if cleaned:
+            print(f"[reap] cleaned {cleaned} stale .dispatched markers (matched funcs)")
 
 
 def cmd_harvest(args: argparse.Namespace) -> None:
@@ -2827,6 +2852,8 @@ def main() -> None:
     pr.add_argument("--silent-cap-min", type=int, default=DEFAULT_REAP_SILENT_MIN,
                     help=f"kill if no log + no new outputs for N minutes (default {DEFAULT_REAP_SILENT_MIN})")
     pr.add_argument("--dry-run", action="store_true", help="report what would be killed but don't kill")
+    pr.add_argument("--aggressive", action="store_true",
+                    help="also kill permuters whose target is already at fuzzy=100% in report.json, and clean stale .dispatched markers")
     pr.set_defaults(handler=cmd_reap)
 
     ph = sub.add_parser("harvest",
