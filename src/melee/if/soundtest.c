@@ -480,11 +480,12 @@ s32 un_80300410(s32 arg0)
     if (arg0 == 1) {
         u8* dst;
         lbAudioAx_80024030(1);
-        dst = &gmMainLib_8045A6C0[un_803FA128.x220 + 0x1868];
-        dst[0] = un_803FA128.x224;
-        dst[1] = un_803FA128.x225;
-        dst[2] = un_803FA128.x226;
-        dst[3] = un_803FA128.x227;
+        dst = gmMainLib_8045A6C0;
+        dst = dst + un_803FA128.x220;
+        dst[0x1868] = un_803FA128.x224;
+        dst[0x1869] = un_803FA128.x225;
+        dst[0x186A] = un_803FA128.x226;
+        dst[0x186B] = un_803FA128.x227;
     }
     return 0;
 }
