@@ -97,6 +97,9 @@ s32 HSD_QuatLib_8037EC4C(Quaternion* p, Quaternion* q, Quaternion* out)
     f32 pw;
     f32 pz;
     f32 qw;
+    f32 new_var2;
+    f32 new_var3;
+    f32 new_var4;
 
     pw = p->w;
     qy = q->y;
@@ -107,8 +110,10 @@ s32 HSD_QuatLib_8037EC4C(Quaternion* p, Quaternion* q, Quaternion* out)
     qz = q->z;
     qw = q->w;
 
-    out->x = qw * px + pw * qx + (py * qz - qy * pz);
-    out->y = qw * py + pw * qy + (qx * pz - px * qz);
+    new_var2 = pw * qx;
+    new_var3 = (new_var4 = ((qw * py) + (pw * qy)) + ((qx * pz) - (px * qz)));
+    out->x = ((qw * px) + new_var2) + ((py * qz) - (qy * pz));
+    out->y = new_var3;
     out->z = qw * pz + pw * qz + (px * qy - qx * py);
     out->w = pw * qw - (pz * qz + (px * qx + py * qy));
 
