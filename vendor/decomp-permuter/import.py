@@ -775,6 +775,14 @@ def write_asm(asm_prelude_file: Optional[str], asm_cont: str, out_file: str) -> 
     asm_prelude_file = asm_prelude_file or DEFAULT_ASM_PRELUDE_FILE
     with open(asm_prelude_file, "r") as p:
         asm_prelude = p.read()
+    # Workaround: mwcc emits `crclr cr1eq` for varargs-with-float prelude on PPC,
+    # but powerpc-eabi-as treats `cr1eq` as an unsupported relocation symbol
+    # (it's a CR-bit alias, not a real symbol). Translate to the numeric form
+    # `crclr 6` (cr1eq = bit 4*1 + 2 = 6) which the assembler accepts. Same
+    # for crset cr1eq (also seen in the wild). See decomp-notes for the
+    # functions previously blocked by this: grAnime_801C84A4, grShrineRoute_*,
+    # grFlatzone_80216F48, fn_801652D8, gm_80164330, etc.
+    asm_cont = re.sub(r"\b(crclr|crset)\s+cr1eq\b", lambda m: f"{m.group(1)} 6", asm_cont)
     with open(out_file, "w", encoding="utf-8") as f:
         f.write(asm_prelude)
         f.write(asm_cont)
