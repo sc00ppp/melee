@@ -639,9 +639,34 @@ def cmd_diff(args: argparse.Namespace) -> None:
     if pct is None:
         # objdiff sometimes returns None for trivially-matching cases; check base too
         pct = base_sym.get("match_percent")
-    print(f"\nmatch: {pct}%")
 
-    if pct == 100.0:
+    # report.json's fuzzy_match_percent is the official dashboard metric and is
+    # more lenient than objdiff CLI's per-instruction match. Show both, but use
+    # the fuzzy one as the headline since that's what the project tracks.
+    fuzzy_pct = None
+    for report_path in (BUILD_LINUX / "GALE01" / "report.json", ROOT / "build" / "GALE01" / "report.json"):
+        if report_path.exists():
+            try:
+                rep = json.loads(report_path.read_text())
+                for u in rep.get("units", []):
+                    for fn in (u.get("functions") or []):
+                        if fn.get("name") == func:
+                            fuzzy_pct = fn.get("fuzzy_match_percent")
+                            break
+                    if fuzzy_pct is not None:
+                        break
+                break
+            except (OSError, json.JSONDecodeError):
+                continue
+
+    if fuzzy_pct is not None and fuzzy_pct != pct:
+        print(f"\nmatch: {fuzzy_pct}% (fuzzy, dashboard metric)")
+        print(f"       {pct}% (objdiff strict per-instruction)")
+    else:
+        print(f"\nmatch: {pct}%")
+
+    # If fuzzy is 100, function is matched — even if strict objdiff disagrees.
+    if fuzzy_pct == 100.0 or pct == 100.0:
         return
 
     target_ins = target_sym.get("instructions") or []
