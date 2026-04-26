@@ -944,24 +944,24 @@ int lb_8001C404(int chan)
 
 int lb_8001C4A8(void* file_entries, void* icon_data)
 {
+    int new_var2;
+    unsigned int i;
     struct {
         int unk0, unk4, unk8;
-    }* entry;
-    int i;
+    }* entry = file_entries;
+    s32* new_var;
 
-    entry = file_entries;
-    hsd_803B24E4(&lb_80432A68.unk_A8, 0, 0x2000, lb_80432A68.lib_area);
-    hsd_803B2ADC(&lb_80432A68.unk_A8, icon_data);
-    i = 0;
-    while (entry->unk0 != -1) {
-        if (entry->unk0 != 0) {
-            hsd_803AC3E0((struct hsd_803AC3E0_arg0_t*) &lb_80432A68.unk_A8, i,
+    new_var = &lb_80432A68.unk_A8;
+    new_var2 = 0x2000;
+    hsd_803B24E4(new_var, 0, new_var2, lb_80432A68.lib_area);
+    hsd_803B2ADC(new_var, icon_data);
+    for (i = 0; entry->unk0 != -1; i++, entry++) {
+        if ((entry->unk0 != 0) != 0U) {
+            hsd_803AC3E0((struct hsd_803AC3E0_arg0_t*) new_var, i,
                          entry->unk0, entry->unk4, entry->unk8);
         }
-        i++;
-        entry++;
     }
-    return hsd_803B2674((CardState*) &lb_80432A68.unk_A8);
+    return hsd_803B2674((CardState*) new_var);
 }
 
 void lb_8001C550(void)
