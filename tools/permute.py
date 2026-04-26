@@ -1558,6 +1558,217 @@ def cmd_backlog(args: argparse.Namespace) -> None:
             _launch_permuter_background(c_file, func, cluster=True)
 
 
+_RELOC_MARKERS = ("@ha", "@l", "@sda21", "@sda2", "@sda",
+                  "...bss.", "...data.", "...rodata.", "...sdata.")
+
+
+def _classify_mismatch(target_text: str, base_text: str) -> str:
+    """Classify a single mismatched instruction.
+
+    Returns one of:
+    - 'reloc-symbol': same opcode/regs, but reloc points to a different
+      symbol (BSS-anchor, sdata2 float, .data.0 anchor). Permuter can't fix.
+    - 'numerical-offset': same opcode/regs/symbols, only the numerical
+      immediate (hex offset) differs. Almost always a consequence of a
+      sibling reloc-symbol mismatch (offset = anchor_diff). Treated as
+      reloc-derived for tier purposes.
+    - 'instruction': real difference — different opcode/register, or
+      a non-reloc-derived immediate. Permuter territory.
+    """
+    t_has_reloc = any(m in target_text for m in _RELOC_MARKERS)
+    b_has_reloc = any(m in base_text for m in _RELOC_MARKERS)
+    if t_has_reloc and b_has_reloc:
+        # Strip the entire symbol-and-marker part. The format is
+        # "<op> <regs>..., <SYMBOL>@<MARKER>(<reg>)?" — we want everything
+        # before the comma that starts the symbol.
+        def opcode_regs(s: str) -> str:
+            last_marker = -1
+            for m in _RELOC_MARKERS:
+                i = s.rfind(m)
+                if i > last_marker:
+                    last_marker = i
+            if last_marker < 0:
+                return s.strip()
+            prefix = s[:last_marker]
+            last_comma = prefix.rfind(",")
+            if last_comma >= 0:
+                return prefix[:last_comma].strip()
+            return prefix.strip()
+        return "reloc-symbol" if opcode_regs(target_text) == opcode_regs(base_text) else "instruction"
+
+    # No reloc markers on either side. Check if it's a numerical-offset-only diff.
+    # Replace hex constants with IMM placeholder and compare.
+    def imm_skeleton(s: str) -> str:
+        return re.sub(r"0x[0-9a-fA-F]+", "IMM", s)
+    if imm_skeleton(target_text) == imm_skeleton(base_text) and target_text != base_text:
+        return "numerical-offset"
+    return "instruction"
+
+
+def _recent_matched_funcs(limit: int = 100) -> list[str]:
+    """Names of functions matched in the last N commits (parsed from 'Match X' subjects)."""
+    proc = subprocess.run(
+        ["git", "log", f"-n{limit}", "--pretty=format:%s"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if proc.returncode != 0:
+        return []
+    out = []
+    for line in proc.stdout.splitlines():
+        m = re.match(r"^Match\s+([A-Za-z_][A-Za-z0-9_]*)", line)
+        if m:
+            out.append(m.group(1))
+    return out
+
+
+def cmd_classify(args: argparse.Namespace) -> None:
+    """Recommend a tier for working on <func>: skip / cluster-only / haiku / sonnet / opus.
+
+    Looks at:
+    - decomp-notes structural-blocker tags → skip
+    - mismatch breakdown (reloc-symbol vs instruction) → skip / cluster-only
+    - fuzzy %, mismatch count, recent-similar matches → haiku / sonnet / opus
+
+    Mama Claude reads the recommendation and dispatches accordingly. The
+    point is to skip the easy cases (cluster-only) and tier-down the
+    pattern-transfer cases (haiku) without burning Sonnet tokens.
+    """
+    import json
+
+    func = args.func
+    notes = _parse_notes()
+    BLOCKER_TAGS = {"permuter-false-positive", "tu-data-osreport",
+                    "tu-wide-data", "cross-tu-globals", "data-symbols-missing"}
+
+    # 1) Skip if known blocker
+    nentry = notes.get(func)
+    if nentry and (nentry["tags"] & BLOCKER_TAGS):
+        blockers = ", ".join(sorted(nentry["tags"] & BLOCKER_TAGS))
+        print(f"tier: skip")
+        print(f"reason: in decomp-notes with structural-blocker tag(s): {blockers}")
+        print(f"action: don't dispatch. The fix needs TU-layout work, not function-body changes.")
+        return
+
+    # 2) Get current diff state
+    try:
+        c_file = find_c_file(func)
+    except SystemExit as e:
+        print(f"tier: skip")
+        print(f"reason: cannot locate source file ({e})")
+        return
+
+    rel_base = Path("build-linux") / "GALE01" / "src" / rel(c_file).relative_to("src").with_suffix(".o")
+    rel_target = Path("build-linux") / "GALE01" / "obj" / rel(c_file).relative_to("src").with_suffix(".o")
+
+    # Build base + report.json so the diff and fuzzy% are current
+    if not args.skip_build:
+        rc = wsl(f"ninja {rel_base.as_posix()} build-linux/GALE01/report.json").returncode
+        if rc != 0:
+            sys.exit(f"build failed (exit {rc})")
+
+    fuzzy = _current_fuzzy_pct(func)
+    if fuzzy is None:
+        print(f"tier: skip")
+        print(f"reason: function not in report.json (untouched? — needs full decomp from scratch)")
+        return
+    if fuzzy >= 100.0:
+        print(f"tier: skip")
+        print(f"reason: already matched (fuzzy=100.0%)")
+        return
+
+    proc = subprocess.run(
+        [str(OBJDIFF_CLI), "diff", "-1", str(rel_target), "-2", str(rel_base),
+         func, "--format", "json", "-o", "-"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if proc.returncode != 0:
+        sys.exit(f"objdiff failed: {proc.stderr.strip()}")
+    data = json.loads(proc.stdout)
+    target_sym = next((s for s in data.get("left", {}).get("symbols", []) if s.get("name") == func), None)
+    base_sym = next((s for s in data.get("right", {}).get("symbols", []) if s.get("name") == func), None)
+
+    if target_sym is None:
+        print(f"tier: skip")
+        print(f"reason: function not in target object")
+        return
+    if base_sym is None:
+        print(f"tier: opus")
+        print(f"reason: function not yet in base — needs full decomp from scratch (fuzzy={fuzzy:g}%)")
+        print(f"action: dispatch Opus subagent with prep --m2c --similar 5 --examples 3")
+        return
+
+    target_ins = target_sym.get("instructions") or []
+    base_ins = base_sym.get("instructions") or []
+    reloc_count = 0
+    offset_count = 0
+    instr_count = 0
+    for t, b in zip(target_ins, base_ins):
+        if t.get("diff_kind", "NONE") in ("NONE", "EQUAL"):
+            continue
+        t_text = t.get("instruction", {}).get("formatted", "")
+        b_text = b.get("instruction", {}).get("formatted", "")
+        kind = _classify_mismatch(t_text, b_text)
+        if kind == "reloc-symbol":
+            reloc_count += 1
+        elif kind == "numerical-offset":
+            offset_count += 1
+        else:
+            instr_count += 1
+    size_diff = abs(len(target_ins) - len(base_ins))
+    instr_count += size_diff  # treat insertions/deletions as instruction-level
+    # Reloc-derived = explicit reloc-symbol + numerical-offset consequences.
+    # If there's at least one true reloc-symbol mismatch, the offset diffs
+    # are almost always consequences of the same anchor problem.
+    reloc_derived = reloc_count + (offset_count if reloc_count > 0 else 0)
+    # If no reloc-symbol but there are offset-only diffs, treat them as
+    # instruction-level (could be real frame-size or struct-offset noise).
+    if reloc_count == 0:
+        instr_count += offset_count
+    total = reloc_derived + instr_count
+
+    # 3) Reloc-derived dominated → TU-layout blocker
+    if reloc_count >= 1 and instr_count == 0:
+        print(f"tier: skip")
+        print(f"reason: {reloc_count} reloc-symbol + {offset_count} consequent offset mismatches, 0 instruction — TU-layout blocker")
+        print(f"action: don't dispatch permuter (false-positive class). Subagent should run log-stuck and move on.")
+        return
+
+    # 4) Small pure-instruction diff → cluster-only
+    if total <= 5 and reloc_derived == 0:
+        print(f"tier: cluster-only")
+        print(f"reason: {total} instruction mismatches, no reloc-symbol diffs (pure permuter territory)")
+        print(f"action: python tools/permute.py diff {func} --auto-permute --cluster")
+        return
+
+    # 5) Haiku tier: 99%+ fuzzy, small diff, similar recent match exists
+    if fuzzy >= 99.0 and total <= 8:
+        # Look for embedding-similar functions that were matched recently
+        asm_path = BUILD_LINUX / f"{func}.s"
+        recent = set(_recent_matched_funcs(limit=80))
+        similar_recent: list[str] = []
+        if asm_path.exists() and recent:
+            for s in find_similar_via_embeddings(asm_path, n=10, exclude=func):
+                if s in recent:
+                    similar_recent.append(s)
+        if similar_recent:
+            print(f"tier: haiku")
+            print(f"reason: fuzzy={fuzzy:g}%, {total} mismatches ({reloc_count} reloc + {offset_count} reloc-derived + {instr_count} instr), pattern likely from recent match {similar_recent[0]}")
+            print(f"action: dispatch Haiku — brief with 'apply pattern from commit matching {similar_recent[0]}', reinforce commit-match guard")
+            return
+
+    # 6) Sonnet for novel near-misses
+    if fuzzy >= 95.0:
+        print(f"tier: sonnet")
+        print(f"reason: fuzzy={fuzzy:g}%, {total} mismatches ({reloc_count} reloc + {offset_count} reloc-derived + {instr_count} instr), no clear pattern transfer")
+        print(f"action: dispatch Sonnet with standard subagent prompt + log-stuck protocol")
+        return
+
+    # 7) Opus territory
+    print(f"tier: opus")
+    print(f"reason: fuzzy={fuzzy:g}%, {total} mismatches — significant structural work")
+    print(f"action: mama Claude should review first; dispatch Opus subagent if novel structural diagnosis is needed")
+
+
 def cmd_outputs(args: argparse.Namespace) -> None:
     """Show per-function permuter zero-score outputs with their diffs vs base.c.
 
@@ -1936,6 +2147,15 @@ def main() -> None:
     pbk.add_argument("--fire", type=int, default=0, metavar="N",
                      help="re-dispatch top N candidates to the cluster")
     pbk.set_defaults(handler=cmd_backlog)
+
+    pcl = sub.add_parser(
+        "classify",
+        help="recommend a tier (skip/cluster-only/haiku/sonnet/opus) for working on a function",
+    )
+    pcl.add_argument("func")
+    pcl.add_argument("--skip-build", action="store_true",
+                     help="don't rebuild base.o + report.json (faster but uses possibly-stale data)")
+    pcl.set_defaults(handler=cmd_classify)
 
     ppk = sub.add_parser("picker", help="list undecompiled functions sorted by difficulty")
     ppk.add_argument("--limit", type=int, default=30, help="max results (default 30)")
