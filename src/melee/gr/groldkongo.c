@@ -162,8 +162,8 @@ void grOldKongo_80210058(Ground_GObj* arg) {}
 
 void grOldKongo_8021005C(Ground_GObj* gobj)
 {
-    Ground* gp = GET_GROUND(gobj);
-    HSD_JObj* jobj = GET_JOBJ(gobj);
+    HSD_JObj* jobj = gobj->hsd_obj;
+    Ground* gp = gobj->user_data;
     HSD_JObjSetFlagsAll(jobj, 0x10);
     gp->gv.unk.xC4 =
         rand_range(grOk_804D6A90->x2, grOk_804D6A90->x0);
