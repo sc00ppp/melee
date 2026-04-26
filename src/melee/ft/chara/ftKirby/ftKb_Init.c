@@ -3531,7 +3531,7 @@ void ftKb_SpecialN_800EFD08(Fighter_GObj* gobj)
 void ftKb_SpecialN_800EFD64(Fighter_GObj* gobj)
 {
     if (GET_FIGHTER(gobj)->fv.kb.hat.jobj == NULL) {
-        Fighter* fp = GET_FIGHTER(gobj);
+        Fighter* fp = HSD_GObjGetUserData(gobj);
         KirbyHatStruct** hats = ft_80459B88.hats;
         KirbyHatStruct* hat = hats[FTKIND_KIRBY];
         fp->fv.kb.hat.x14.data = HSD_ObjAlloc(&fighter_x2040_alloc_data);
@@ -3542,7 +3542,7 @@ void ftKb_SpecialN_800EFD64(Fighter_GObj* gobj)
         ftParts_80075650(gobj, fp->fv.kb.hat.jobj, &fp->fv.kb.hat.x14);
         ftParts_8007487C(&hat->desc, &fp->fv.kb.hat.x24, 0, &fp->fv.kb.hat.x14,
                          &fp->fv.kb.hat.x14);
-        ftCo_8009D704(fp);
+        ftCo_8009D4D4(fp);
     }
 }
 
@@ -3556,7 +3556,7 @@ void ftKb_SpecialN_800EFE1C(Fighter_GObj* gobj)
 void ftKb_SpecialN_800EFE80(Fighter_GObj* gobj)
 {
     if (GET_FIGHTER(gobj)->fv.kb.hat.jobj == NULL) {
-        Fighter* fp = GET_FIGHTER(gobj);
+        Fighter* fp = HSD_GObjGetUserData(gobj);
         KirbyHatStruct** hats = ft_80459B88.hats;
         KirbyHatStruct* hat = hats[FTKIND_KOOPA];
         fp->fv.kb.hat.x14.data = HSD_ObjAlloc(&fighter_x2040_alloc_data);
@@ -3567,7 +3567,7 @@ void ftKb_SpecialN_800EFE80(Fighter_GObj* gobj)
         ftParts_80075650(gobj, fp->fv.kb.hat.jobj, &fp->fv.kb.hat.x14);
         ftParts_8007487C(&hat->desc, &fp->fv.kb.hat.x24, 0, &fp->fv.kb.hat.x14,
                          &fp->fv.kb.hat.x14);
-        ftCo_8009D704(fp);
+        ftCo_8009D074(fp);
     }
 }
 
@@ -3672,7 +3672,7 @@ void ftKb_SpecialN_800F0380(Fighter_GObj* gobj)
 void ftKb_SpecialN_800F03DC(Fighter_GObj* gobj)
 {
     if (GET_FIGHTER(gobj)->fv.kb.hat.jobj == NULL) {
-        Fighter* fp = GET_FIGHTER(gobj);
+        Fighter* fp = HSD_GObjGetUserData(gobj);
         KirbyHatStruct** hats = ft_80459B88.hats;
         KirbyHatStruct* hat = hats[FTKIND_NANA];
         fp->fv.kb.hat.x14.data = HSD_ObjAlloc(&fighter_x2040_alloc_data);
@@ -3683,7 +3683,7 @@ void ftKb_SpecialN_800F03DC(Fighter_GObj* gobj)
         ftParts_80075650(gobj, fp->fv.kb.hat.jobj, &fp->fv.kb.hat.x14);
         ftParts_8007487C(&hat->desc, &fp->fv.kb.hat.x24, 0, &fp->fv.kb.hat.x14,
                          &fp->fv.kb.hat.x14);
-        ftCo_8009D704(fp);
+        ftCo_8009D2A4(fp);
     }
 }
 
@@ -3763,7 +3763,7 @@ void ftKb_SpecialN_800F07C0(Fighter_GObj* gobj)
 void ftKb_SpecialN_800F081C(Fighter_GObj* gobj)
 {
     if (GET_FIGHTER(gobj)->fv.kb.hat.jobj == NULL) {
-        Fighter* fp = GET_FIGHTER(gobj);
+        Fighter* fp = HSD_GObjGetUserData(gobj);
         KirbyHatStruct** hats = ft_80459B88.hats;
         KirbyHatStruct* hat = hats[FTKIND_LUIGI];
         fp->fv.kb.hat.x14.data = HSD_ObjAlloc(&fighter_x2040_alloc_data);
@@ -3774,7 +3774,7 @@ void ftKb_SpecialN_800F081C(Fighter_GObj* gobj)
         ftParts_80075650(gobj, fp->fv.kb.hat.jobj, &fp->fv.kb.hat.x14);
         ftParts_8007487C(&hat->desc, &fp->fv.kb.hat.x24, 0, &fp->fv.kb.hat.x14,
                          &fp->fv.kb.hat.x14);
-        ftCo_8009D704(fp);
+        ftCo_8009D920(fp);
     }
 }
 
@@ -3788,7 +3788,7 @@ void ftKb_SpecialN_800F08D4(Fighter_GObj* gobj)
 void ftKb_SpecialN_800F0938(Fighter_GObj* gobj)
 {
     if (GET_FIGHTER(gobj)->fv.kb.hat.jobj == NULL) {
-        Fighter* fp = GET_FIGHTER(gobj);
+        Fighter* fp = HSD_GObjGetUserData(gobj);
         KirbyHatStruct** hats = ft_80459B88.hats;
         KirbyHatStruct* hat = hats[FTKIND_MARS];
         fp->fv.kb.hat.x14.data = HSD_ObjAlloc(&fighter_x2040_alloc_data);
@@ -3799,7 +3799,7 @@ void ftKb_SpecialN_800F0938(Fighter_GObj* gobj)
         ftParts_80075650(gobj, fp->fv.kb.hat.jobj, &fp->fv.kb.hat.x14);
         ftParts_8007487C(&hat->desc, &fp->fv.kb.hat.x24, 0, &fp->fv.kb.hat.x14,
                          &fp->fv.kb.hat.x14);
-        ftCo_8009D704(fp);
+        ftCo_8009D5EC(fp);
     }
 }
 
@@ -3813,7 +3813,7 @@ void ftKb_SpecialN_800F09F0(Fighter_GObj* gobj)
 void ftKb_SpecialN_800F0A54(Fighter_GObj* gobj)
 {
     if (GET_FIGHTER(gobj)->fv.kb.hat.jobj == NULL) {
-        Fighter* fp = GET_FIGHTER(gobj);
+        Fighter* fp = HSD_GObjGetUserData(gobj);
         KirbyHatStruct** hats = ft_80459B88.hats;
         KirbyHatStruct* hat = hats[FTKIND_ZELDA];
         fp->fv.kb.hat.x14.data = HSD_ObjAlloc(&fighter_x2040_alloc_data);
@@ -3824,7 +3824,7 @@ void ftKb_SpecialN_800F0A54(Fighter_GObj* gobj)
         ftParts_80075650(gobj, fp->fv.kb.hat.jobj, &fp->fv.kb.hat.x14);
         ftParts_8007487C(&hat->desc, &fp->fv.kb.hat.x24, 0, &fp->fv.kb.hat.x14,
                          &fp->fv.kb.hat.x14);
-        ftCo_8009D704(fp);
+        ftCo_8009D18C(fp);
     }
 }
 
@@ -3860,7 +3860,7 @@ void ftKb_SpecialN_800F0C20(Fighter_GObj* gobj)
 void ftKb_SpecialN_800F0C7C(Fighter_GObj* gobj)
 {
     if (GET_FIGHTER(gobj)->fv.kb.hat.jobj == NULL) {
-        Fighter* fp = GET_FIGHTER(gobj);
+        Fighter* fp = HSD_GObjGetUserData(gobj);
         KirbyHatStruct** hats = ft_80459B88.hats;
         KirbyHatStruct* hat = hats[FTKIND_FALCO];
         fp->fv.kb.hat.x14.data = HSD_ObjAlloc(&fighter_x2040_alloc_data);
@@ -3871,7 +3871,7 @@ void ftKb_SpecialN_800F0C7C(Fighter_GObj* gobj)
         ftParts_80075650(gobj, fp->fv.kb.hat.jobj, &fp->fv.kb.hat.x14);
         ftParts_8007487C(&hat->desc, &fp->fv.kb.hat.x24, 0, &fp->fv.kb.hat.x14,
                          &fp->fv.kb.hat.x14);
-        ftCo_8009D704(fp);
+        ftCo_8009D3BC(fp);
     }
 }
 
@@ -4035,19 +4035,21 @@ void ftKb_SpecialN_800F13F0(Fighter_GObj* gobj)
     ftKb_SpecialN_800EF69C(gobj, 0x16, ft_80459B88.hats[FTKIND_DRMARIO]);
 }
 
-void ftKb_SpecialN_800F1420(Fighter_GObj* gobj, u32* arg1)
+unsigned char ftKb_SpecialN_800F1420(Fighter_GObj* gobj, u32* arg1)
 {
     Fighter* fp = GET_FIGHTER(gobj);
     FtPartsVisLookup* lookup = fp->x5AC.xC[4];
     int i;
+    Fighter* new_var;
 
     for (i = 0; i < lookup->x0; i++) {
         TempS* entry = &lookup->x4[i];
         u8* p = entry->x4;
         int j;
+        new_var = fp;
 
         for (j = 0; j < entry->x0; j++, p++) {
-            HSD_DObj* dobj = fp->fv.kb.hat.x14.data[*p];
+            HSD_DObj* dobj = new_var->fv.kb.hat.x14.data[*p];
             HSD_MObj* mobj;
 
             if (dobj != NULL) {
