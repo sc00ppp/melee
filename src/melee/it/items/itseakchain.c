@@ -719,7 +719,11 @@ int it_802BC94C(ItemLink* arg0, Vec3* arg1, itSeakChain_Attrs* sa, f32 farg0)
         }
         {
             float var_f1_2 = var_f1 - farg0;
-            it_802BBC38(var_r29, arg1, sa, MAX(var_f1_2, sa->x4));
+            float temp_f0 = sa->x4;
+            if (var_f1_2 > temp_f0) {
+                var_f1_2 = temp_f0;
+            }
+            it_802BBC38(var_r29, arg1, sa, var_f1_2);
         }
     }
     if (var_r30 != NULL) {
