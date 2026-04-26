@@ -85,11 +85,23 @@ function Send-WorkerLog {
     }
 }
 
+if (-not $UploadUrl -and $KitUrl) {
+    try {
+        $KitUri = [uri] $KitUrl
+        $UploadUrl = "$($KitUri.Scheme)://$($KitUri.Authority)/upload"
+        Write-Host "Derived upload URL: $UploadUrl"
+    } catch {
+        Write-Warning "Could not derive upload URL from KitUrl: $_"
+    }
+}
+
 function Send-WorkerRuntimeLogs {
     param([string] $Root)
 
     Send-WorkerLog (Join-Path $Root "build-linux\pah-worker-wsl-root.out.log") "pah-worker-wsl-root-$env:COMPUTERNAME.out.log"
     Send-WorkerLog (Join-Path $Root "build-linux\pah-worker-wsl-root.err.log") "pah-worker-wsl-root-$env:COMPUTERNAME.err.log"
+    Send-WorkerLog (Join-Path $Root "build-linux\pah-scripts\start-wsl-worker.sh") "start-wsl-worker-$env:COMPUTERNAME.sh"
+    Send-WorkerLog (Join-Path $Root "build-linux\pah-scripts\start-wsl-worker.ps1.log") "start-wsl-worker-$env:COMPUTERNAME.ps1.log"
 }
 
 trap {
@@ -266,8 +278,11 @@ python3 tools/download_tool.py binutils build-linux/binutils --tag 2.42-2
     }
 
     if (-not $NoStart) {
+        $StartLogPath = Join-Path $CheckoutDir "build-linux\pah-scripts\start-wsl-worker.ps1.log"
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $StartLogPath) | Out-Null
         try {
-            & .\tools\pah\start-wsl-worker.ps1 -Distro $Distro -Cores $WorkerCores -Memory $WorkerMemory
+            & .\tools\pah\start-wsl-worker.ps1 -Distro $Distro -Cores $WorkerCores -Memory $WorkerMemory *>&1 |
+                Tee-Object -FilePath $StartLogPath
             if ($LASTEXITCODE -ne 0) {
                 Send-WorkerRuntimeLogs $CheckoutDir
                 throw "Failed to start WSL p@h worker."

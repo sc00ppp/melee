@@ -17,12 +17,19 @@ if (-not (Test-Path $PahConf)) {
 if (Test-Path $KitPath) {
     $ResolvedKit = (Resolve-Path $KitPath).Path
     if (-not $ResolvedKit.StartsWith($BuildLinux, [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "Refusing to remove kit outside build-linux: $ResolvedKit"
+        throw "Refusing to update kit outside build-linux: $ResolvedKit"
     }
-    Remove-Item -LiteralPath $ResolvedKit -Recurse -Force
+} else {
+    New-Item -ItemType Directory -Force -Path $KitPath | Out-Null
 }
 
+Remove-Item -LiteralPath (Join-Path $KitPath "tools") -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $KitPath "bootstrap-worker.ps1") -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $KitPath "pah-worker-kit.zip") -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $KitPath "pah.conf") -Force -ErrorAction SilentlyContinue
+
 New-Item -ItemType Directory -Force -Path (Join-Path $KitPath "tools") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $KitPath "uploads") | Out-Null
 Copy-Item -LiteralPath (Join-Path $RepoRoot "tools\pah") `
     -Destination (Join-Path $KitPath "tools\pah") -Recurse
 $KitPahConf = Join-Path $KitPath "pah.conf"
