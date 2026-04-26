@@ -1327,6 +1327,8 @@ void un_80306D70(s32 arg0)
 /* 96.3% match */
 static char un_804D5A54[] = "lobj.h";
 static char un_804D5A5C[] = "lobj";
+static char un_804D5A64[] = "jobj.h";
+static char un_804D5A6C[] = "jobj";
 
 HSD_LObj* un_80306EEC(void* list_arg, s32 hasAnim_arg)
 {
@@ -1707,8 +1709,8 @@ void un_803078E4(void)
     }
 }
 
-/* 99.945% match - remaining diff is add operand order (r3,r0,r29 vs r3,r29,r0)
- */
+static f32 un_804DDCF8 = 0.25F;
+
 HSD_JObj* un_80307BA0(HSD_JObj* parent_jobj, s16 arg1)
 {
     void* joint_data;
@@ -2288,6 +2290,7 @@ f32 un_80309338(Vec3* arg0, Vec3* arg1)
     f64 unused[2];
     Vec3 sp14;
     volatile f32 sp10;
+    f32 new_var;
     Vec3* var_r3;
     Vec3* var_r4;
     f32 dy;
@@ -2306,9 +2309,9 @@ f32 un_80309338(Vec3* arg0, Vec3* arg1)
         var_r4 = &sp14;
     }
     dy = var_r3->y - var_r4->y;
-    dx = var_r3->x - var_r4->x;
+    dx = (new_var = var_r3->x) - var_r4->x;
     dz = var_r3->z - var_r4->z;
-    var_f1 = dy * dy + dx * dx + dz * dz;
+    var_f1 = (float)(dy * dy) + dx * dx + dz * dz;
     if (var_f1 > 0.0F) {
         guess = __frsqrte((f64) var_f1);
         guess = 0.5 * guess * (3.0 - guess * guess * var_f1);
