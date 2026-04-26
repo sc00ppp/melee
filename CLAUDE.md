@@ -57,10 +57,13 @@ The "mama Claude" sets strategy and triages hard cases; **subagents** (spawned v
 2. **Manual attempts**: try at most **2-3 source-shape variants**. Use the Permuter Boundary rules. Don't grind on register-allocation noise.
 3. **If you believe match is 100%**: do NOT run `git commit` yourself. Run `python tools/permute.py commit-match <func>` — it re-verifies 100% in both objdiff AND report.json and refuses to commit otherwise. If it refuses, you don't actually have a match — report back. If it succeeds, report the SHA.
    - You may NOT use raw `git commit` for a "Match X" message. The wrapper is the only authorized path.
-4. **If near-miss (≤15 instr off)**: launch background permuter via `python tools/permute.py diff <func> --auto-permute`. The CLI itself enforces the budget cap (currently 2 concurrent, configurable via `--max-concurrent N`). Report "permuter launched, pid=X". Move on.
+4. **If near-miss (≤15 instr off)** AND the remaining diff is permuter territory (register allocation, instruction scheduling, expression order — see Permuter Boundary): fire-and-forget to the cluster:
+   - `python tools/permute.py diff <func> --auto-permute --cluster` — dispatches to the local p@h cluster, uses near-zero local CPU, doesn't count against the 2-concurrent local cap.
+   - Without `--cluster` it runs locally at `-j 4` and counts against the cap. Use the local form only if you know the cluster controller isn't running.
+   - Report "permuter launched [cluster], pid=X" and move on. Do NOT keep iterating with your own tokens once you've handed off — that's the whole point of the dispatch.
 5. **If structurally wrong**: report your best attempt + the diff back to mama Claude. Don't commit.
 
-**Optional escape hatch:** before reporting "stuck", check if your target function has an entry in `decomp-notes.md` — it captures prior diagnoses on near-miss functions and a "Cross-cutting observations" section with common patterns (stack offsets, float literals, OSReport TU data, struct-splits, mwcc aliasing). Only consult if the function's name is in the index — don't load the whole file otherwise.
+**Optional escape hatch:** before reporting "stuck", run `python tools/permute.py notes <func>`. Returns a direct entry if your target has prior diagnostic notes, plus entries for embedding-similar functions (likely same blocker pattern). Or `notes --blocker <tag>` to filter by category (`stack-offset`, `regalloc`, `mwcc-aliasing`, `tu-data-osreport`, `cross-tu-globals`, `paired-siblings`, etc — run `notes` with no args to see all tags). The tool only surfaces relevant entries; don't read the raw `decomp-notes.md`.
 
 **Hard-stop rules for subagents:**
 - Never push to origin without explicit user approval.
@@ -69,9 +72,20 @@ The "mama Claude" sets strategy and triages hard cases; **subagents** (spawned v
 - If `git status --short` shows unexpected changes you don't recognize, **stop and report**.
 
 **CPU budget rules (current host: Ryzen 5 5600X, 6c/12t):**
-- Max 2 concurrent permuters at `-j 4` (uses 8 of 12 logical cores).
-- Single-permuter wall-clock cap: 30 min (TODO: enforce automatically; for now, mama Claude periodically reaps).
+- Max 2 concurrent **local** permuters at `-j 4` (uses 8 of 12 logical cores). Cluster permuters do NOT count — use `--cluster` to bypass the cap when you have permuter-territory work.
+- Single-permuter wall-clock cap: 60 min (cluster) — enforced by `python tools/permute.py reap`.
 - Mama Claude can spawn up to 3 subagents in parallel — they don't all hit the CPU at once (mostly think + read), but their compile bursts can stack with active permuters. If the build feels slow, drop to 2.
+- `python tools/permute.py budget` distinguishes [local] from [cluster] active jobs.
+
+**Permuter loop (mama Claude periodically — pair with /loop or run between dispatches):**
+1. `python tools/permute.py reap` — kills any permuter past 60min wall-clock OR silent (no log + no new outputs) for 15min. Frees slots and the cluster.
+2. `python tools/permute.py harvest` — reports per-function status:
+   - **HIT 100%**: a matching candidate exists in `nonmatchings/<func>/output-100-N`. Manual step: diff against base.c, port the change to `src/<file>.c`, then `commit-match <func>`. (Permuter outputs are preprocessed source; can't be copied verbatim.)
+   - **PLATEAU**: best is <100% and no new outputs for 15min. Worth dispatching a fresh subagent against this function with the new best as starting context.
+   - **PROGRESSING**: leave alone.
+3. For each PLATEAU entry, dispatch a subagent with brief: "permuter plateaued at N% on <func>; check `nonmatchings/<func>/output-NN-K` (highest N) for the best candidate, diff against base.c to see what permuter found, then try a manual rewrite layered on top".
+
+Tunables: `reap --wall-cap-min N --silent-cap-min N`, `harvest --plateau-min N`. Defaults work for most cases.
 
 **Model tiering — empirical (revisit as data accumulates):**
 

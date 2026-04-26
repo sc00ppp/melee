@@ -24,6 +24,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
@@ -968,10 +969,14 @@ def cmd_commit_match(args: argparse.Namespace) -> None:
     print(f"\n[commit-match] OK: {sha} for {func}")
 
 
-def cmd_permute_stop(args: argparse.Namespace) -> None:
-    """Kill a backgrounded permuter run started by `diff --auto-permute`."""
-    pid_path = BUILD_LINUX / f"permuter-{args.func}.pid"
-    winpid_path = BUILD_LINUX / f"permuter-{args.func}.winpid"
+def _kill_permuter(func: str) -> list[str]:
+    """Kill a backgrounded permuter and clean up pidfiles + cluster marker.
+
+    Returns descriptions of what was killed (empty list if there was nothing).
+    Shared by cmd_permute_stop and cmd_reap.
+    """
+    pid_path = BUILD_LINUX / f"permuter-{func}.pid"
+    winpid_path = BUILD_LINUX / f"permuter-{func}.winpid"
     killed = []
     if pid_path.exists():
         pid = pid_path.read_text().strip()
@@ -984,11 +989,305 @@ def cmd_permute_stop(args: argparse.Namespace) -> None:
             subprocess.run(["taskkill", "/F", "/T", "/PID", winpid], capture_output=True)
         killed.append(f"win pid {winpid}")
         winpid_path.unlink(missing_ok=True)
-    # Clear cluster marker if present
-    (BUILD_LINUX / f"permuter-{args.func}.cluster").unlink(missing_ok=True)
+    (BUILD_LINUX / f"permuter-{func}.cluster").unlink(missing_ok=True)
+    return killed
+
+
+def cmd_permute_stop(args: argparse.Namespace) -> None:
+    """Kill a backgrounded permuter run started by `diff --auto-permute`."""
+    killed = _kill_permuter(args.func)
     if not killed:
         sys.exit(f"no pidfiles for {args.func} — was permuter launched?")
     print(f"[permute-stop] killed {', '.join(killed)}")
+
+
+def _newest_output_mtime(func: str) -> Optional[float]:
+    """Return the mtime of the newest output-NN-K file in nonmatchings/<func>/.
+
+    None if no outputs exist. Used as the "still making progress" signal —
+    the permuter only writes a new output when it finds a candidate worth
+    saving, so a stale newest-output mtime means real plateau.
+    """
+    nm = ROOT / "nonmatchings" / func
+    if not nm.is_dir():
+        return None
+    outputs = list(nm.glob("output-*"))
+    if not outputs:
+        return None
+    return max(o.stat().st_mtime for o in outputs)
+
+
+def _best_output(func: str) -> Optional[tuple[int, Path]]:
+    """Return (score, path) for the highest-scored output-NN-K file."""
+    nm = ROOT / "nonmatchings" / func
+    if not nm.is_dir():
+        return None
+    best: Optional[tuple[int, Path]] = None
+    for p in nm.iterdir():
+        m = re.match(r"output-(\d+)-(\d+)$", p.name)
+        if m:
+            score = int(m.group(1))
+            if best is None or score > best[0]:
+                best = (score, p)
+    return best
+
+
+# Defaults tuned for the cluster: cluster runs are cheap, so we let them
+# run longer than local before reaping. Override via CLI flags.
+DEFAULT_REAP_WALL_MIN = 60      # max wall-clock per permuter
+DEFAULT_REAP_SILENT_MIN = 15    # max minutes since last output
+
+
+def cmd_reap(args: argparse.Namespace) -> None:
+    """Kill stuck/timed-out permuters.
+
+    Two reasons to reap:
+    - Wall-clock exceeded (`--wall-cap-min`, default 60): the run started
+      a while ago, hasn't matched, time to give up so the slot frees up.
+    - Silent (`--silent-cap-min`, default 15): no new output-NN-K files
+      AND log file untouched for N minutes. Permuter is either stuck in a
+      pathological state or the cluster connection died.
+
+    Pass `--dry-run` to see what would be killed without acting.
+    """
+    import time
+    now = time.time()
+    active = list_active_permuters()
+    if not active:
+        print("[reap] no active permuters")
+        return
+
+    wall_cap = args.wall_cap_min * 60
+    silent_cap = args.silent_cap_min * 60
+    actions: list[tuple[str, str, bool]] = []  # (func, reason, did_kill)
+
+    for func, pid, is_cluster in active:
+        pid_path = BUILD_LINUX / f"permuter-{func}.pid"
+        log_path = BUILD_LINUX / f"permuter-{func}.log"
+        wall_age = now - pid_path.stat().st_mtime if pid_path.exists() else 0.0
+        log_age = now - log_path.stat().st_mtime if log_path.exists() else float("inf")
+        out_mtime = _newest_output_mtime(func)
+        out_age = (now - out_mtime) if out_mtime else float("inf")
+
+        reason: Optional[str] = None
+        if wall_age > wall_cap:
+            reason = f"wall-clock {wall_age/60:.0f}min > {args.wall_cap_min}min cap"
+        elif log_age > silent_cap and out_age > silent_cap:
+            reason = (f"silent {min(log_age, out_age)/60:.0f}min "
+                      f"(no log + no new outputs)")
+
+        if reason:
+            tag = "[cluster]" if is_cluster else "[local]  "
+            if args.dry_run:
+                print(f"[reap] would kill {tag} {func}: {reason}")
+                actions.append((func, reason, False))
+            else:
+                killed = _kill_permuter(func)
+                kdesc = ", ".join(killed) if killed else "(no pidfiles)"
+                print(f"[reap] killed {tag} {func}: {reason}  [{kdesc}]")
+                actions.append((func, reason, True))
+
+    if not actions:
+        print(f"[reap] all {len(active)} permuters within budgets "
+              f"(wall<{args.wall_cap_min}min, silent<{args.silent_cap_min}min)")
+
+
+def cmd_harvest(args: argparse.Namespace) -> None:
+    """Report on permuter results: 100% matches, plateaued runs, in-progress.
+
+    Walks every nonmatchings/<func>/ dir (whether a permuter is currently
+    active or not) and classifies based on the best output-NN-K file:
+
+    - HIT 100%: the permuter found a match. Manual step is still needed
+      to translate the matching candidate from preprocessed base.c form
+      back to src/<file>.c (the preprocessor inlines, we have to undo it).
+      Harvest just FLAGS these — actual commit happens via commit-match
+      after the source change is ported.
+    - PLATEAU: best is < 100% and the newest output-NN-K is older than
+      `--plateau-min` minutes. Worth re-dispatching a fresh subagent
+      using this best as the new baseline.
+    - PROGRESSING: best is < 100% and outputs are still arriving. Leave
+      it alone.
+    """
+    import time
+    now = time.time()
+    plateau_cap = args.plateau_min * 60
+
+    nm_root = ROOT / "nonmatchings"
+    if not nm_root.is_dir():
+        print("[harvest] no nonmatchings/ directory")
+        return
+
+    active_funcs = {f for f, _, _ in list_active_permuters()}
+
+    matched: list[tuple[str, int, Path]] = []
+    plateau: list[tuple[str, int, float, bool]] = []
+    progressing: list[tuple[str, int, float, bool]] = []
+    no_outputs: list[str] = []
+
+    for nm in sorted(nm_root.iterdir()):
+        if not nm.is_dir():
+            continue
+        func = nm.name
+        best = _best_output(func)
+        if best is None:
+            no_outputs.append(func)
+            continue
+        score, path = best
+        newest = _newest_output_mtime(func) or 0
+        age = now - newest
+        is_active = func in active_funcs
+
+        if score >= 100:
+            matched.append((func, score, path))
+        elif age > plateau_cap:
+            plateau.append((func, score, age, is_active))
+        else:
+            progressing.append((func, score, age, is_active))
+
+    if matched:
+        print("=== HIT 100% (need source port + commit-match) ===")
+        for func, score, path in matched:
+            rel_path = path.relative_to(ROOT).as_posix()
+            print(f"  {func}: {rel_path}")
+            print(f"    diff against base.c, port the change to src/, then:")
+            print(f"    python tools/permute.py commit-match {func}")
+
+    if plateau:
+        print()
+        print("=== PLATEAU (ready for re-dispatch) ===")
+        for func, score, age, is_active in plateau:
+            tag = "[active]" if is_active else "[idle]  "
+            print(f"  {tag} {func}: best={score}%  no improvement for {age/60:.0f}min")
+
+    if progressing:
+        print()
+        print("=== STILL PROGRESSING ===")
+        for func, score, age, is_active in progressing:
+            tag = "[active]" if is_active else "[idle]  "
+            print(f"  {tag} {func}: best={score}%  last improvement {age/60:.0f}min ago")
+
+    if args.show_empty and no_outputs:
+        print()
+        print("=== NO OUTPUTS YET ===")
+        for func in no_outputs:
+            print(f"  {func}")
+
+    print()
+    print(f"summary: {len(matched)} matched, {len(plateau)} plateau, "
+          f"{len(progressing)} progressing, {len(no_outputs)} no-outputs")
+
+
+_NOTES_PATH = ROOT / "decomp-notes.md"
+
+
+def _parse_notes() -> dict[str, dict]:
+    """Parse decomp-notes.md into {func_name: {body, tags, first_line}} entries.
+
+    A "function entry" is a `## ...` section whose heading starts with a name-like
+    token before any whitespace or paren. Tags are read from a `**Tags:**` line if
+    present (comma-separated, backtick-wrapped).
+    """
+    if not _NOTES_PATH.exists():
+        return {}
+    text = _NOTES_PATH.read_text(encoding="utf-8", errors="replace")
+    entries: dict[str, dict] = {}
+    current_funcs: list[str] = []
+    current_body: list[str] = []
+    current_tags: set[str] = set()
+
+    def flush() -> None:
+        if not current_funcs:
+            return
+        body = "\n".join(current_body).rstrip() + "\n"
+        for f in current_funcs:
+            entries[f] = {"body": body, "tags": set(current_tags), "header": current_funcs[0]}
+
+    for line in text.splitlines():
+        if line.startswith("## "):
+            flush()
+            current_body = [line]
+            current_tags = set()
+            heading = line[3:].strip()
+            # Headings like "funcName (`path`)" or "fnA + fnB (`path`)"
+            # Extract names before " (" or end
+            name_part = heading.split("(")[0].strip()
+            current_funcs = [n.strip() for n in name_part.split("+") if n.strip()]
+        else:
+            current_body.append(line)
+            tag_match = re.match(r"\s*-?\s*\*\*Tags:\*\*\s*(.+)$", line)
+            if tag_match:
+                tags_str = tag_match.group(1)
+                for raw in re.findall(r"`([^`]+)`", tags_str):
+                    current_tags.add(raw.strip())
+    flush()
+    return entries
+
+
+def cmd_notes(args: argparse.Namespace) -> None:
+    """Look up decomp-notes.md entries for a function (and similar functions, by embedding)."""
+    entries = _parse_notes()
+
+    if args.blocker:
+        tag = args.blocker
+        hits = [(name, e) for name, e in entries.items() if tag in e["tags"]]
+        if not hits:
+            print(f"no entries tagged `{tag}`")
+            return
+        print(f"# {len(hits)} entr{'y' if len(hits)==1 else 'ies'} tagged `{tag}`:\n")
+        seen_headers: set[str] = set()
+        for name, e in hits:
+            if e["header"] in seen_headers:
+                continue
+            seen_headers.add(e["header"])
+            print(e["body"])
+        return
+
+    if not args.func:
+        # No func: just dump tag inventory
+        all_tags: dict[str, int] = {}
+        for e in entries.values():
+            for t in e["tags"]:
+                all_tags[t] = all_tags.get(t, 0) + 1
+        print("# Available tags (use --blocker TAG to filter):\n")
+        for t, n in sorted(all_tags.items(), key=lambda x: (-x[1], x[0])):
+            print(f"  {t:30s} ({n})")
+        print(f"\n# {len(entries)} total functions in decomp-notes.md")
+        return
+
+    func = args.func
+    direct = entries.get(func)
+    if direct:
+        print(f"# Direct entry for {func}:\n")
+        print(direct["body"])
+
+    # Similar functions via embedding index
+    asm_path = BUILD_LINUX / f"{func}.s"
+    if not asm_path.exists():
+        # Try to extract first
+        try:
+            c_file = find_c_file(func)
+            asm_path, _ = disasm_and_extract(c_file, func)
+        except SystemExit:
+            return  # don't crash if function isn't extractable
+
+    similar_names = find_similar_via_embeddings(asm_path, n=10, exclude=func)
+    relevant = [n for n in similar_names if n in entries]
+    if relevant:
+        seen_headers = {direct["header"]} if direct else set()
+        printed_any = False
+        for name in relevant[:5]:
+            entry = entries[name]
+            if entry["header"] in seen_headers:
+                continue
+            seen_headers.add(entry["header"])
+            if not printed_any:
+                print(f"\n# Similar functions with notes (by asm embedding):\n")
+                printed_any = True
+            print(entry["body"])
+
+    if not direct and not relevant:
+        print(f"no notes for {func} or any embedding-similar function")
 
 
 def cmd_picker(args: argparse.Namespace) -> None:
@@ -1229,6 +1528,27 @@ def main() -> None:
         help=f"max concurrent permuters (default {DEFAULT_MAX_CONCURRENT_PERMUTERS})",
     )
     pbg.set_defaults(handler=cmd_budget)
+
+    pr = sub.add_parser("reap", help="kill stuck/timed-out permuters (wall-clock or silence cap)")
+    pr.add_argument("--wall-cap-min", type=int, default=DEFAULT_REAP_WALL_MIN,
+                    help=f"max wall-clock minutes per permuter (default {DEFAULT_REAP_WALL_MIN})")
+    pr.add_argument("--silent-cap-min", type=int, default=DEFAULT_REAP_SILENT_MIN,
+                    help=f"kill if no log + no new outputs for N minutes (default {DEFAULT_REAP_SILENT_MIN})")
+    pr.add_argument("--dry-run", action="store_true", help="report what would be killed but don't kill")
+    pr.set_defaults(handler=cmd_reap)
+
+    ph = sub.add_parser("harvest",
+                        help="report 100% matches ready to commit, plateau runs ready for re-dispatch")
+    ph.add_argument("--plateau-min", type=int, default=15,
+                    help="treat a run as plateaued after N min without a new output (default 15)")
+    ph.add_argument("--show-empty", action="store_true",
+                    help="also list nonmatchings/ dirs with no outputs yet")
+    ph.set_defaults(handler=cmd_harvest)
+
+    pn = sub.add_parser("notes", help="look up decomp-notes.md entries for a function or filter by blocker tag")
+    pn.add_argument("func", nargs="?", help="function name (omit to list available tags)")
+    pn.add_argument("--blocker", help="filter to entries with this tag (e.g. stack-offset, regalloc, mwcc-aliasing)")
+    pn.set_defaults(handler=cmd_notes)
 
     ppk = sub.add_parser("picker", help="list undecompiled functions sorted by difficulty")
     ppk.add_argument("--limit", type=int, default=30, help="max results (default 30)")
