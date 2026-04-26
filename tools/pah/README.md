@@ -165,7 +165,7 @@ one-liner on the Windows worker laptop. It will:
 - clone or update `https://github.com/davidfeira/meleeDecomp.git`
 - overlay the current local `tools/pah` scripts from the LAN kit
 - copy the generated `pah.conf`
-- prepare the WSL toolchain if needed
+- prepare the WSL worker toolchain if needed, without requiring `orig/GALE01/sys/main.dol`
 - build `melee-pah-worker:local`
 - prepare the WSL Python p@h environment
 - start the WSL worker

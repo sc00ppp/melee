@@ -222,11 +222,13 @@ exec > >(tee $QLog) 2>&1
 cd $QRepo
 echo "Checking WSL toolchain prerequisites..."
 command -v python3
-command -v ninja
-echo "Configuring build-linux..."
-python3 configure.py --build-dir build-linux --wrapper ./build-linux/wibo
-echo "Preparing downloaded tools..."
-ninja tools
+mkdir -p build-linux/tools
+echo "Downloading worker toolchain without requiring game files..."
+rm -rf build-linux/wibo build-linux/tools/sjiswrap.exe build-linux/compilers build-linux/binutils
+python3 tools/download_tool.py wibo build-linux/wibo --tag 0.7.0
+python3 tools/download_tool.py sjiswrap build-linux/tools/sjiswrap.exe --tag v1.2.2
+python3 tools/download_tool.py compilers build-linux/compilers --tag 20251118
+python3 tools/download_tool.py binutils build-linux/binutils --tag 2.42-2
 "@
 
         $ScriptWsl = ConvertTo-WslPath $ScriptPath

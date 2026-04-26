@@ -99,8 +99,13 @@ if [[ ! -f build-linux/wibo || ! -d build-linux/binutils || ! -d build-linux/com
     echo "Missing build-linux toolchain and --skip-toolchain was set." >&2
     exit 1
   fi
-  python3 configure.py --build-dir build-linux --wrapper ./build-linux/wibo
-  ninja tools
+  mkdir -p build-linux/tools
+  echo "Downloading worker toolchain without requiring game files..."
+  rm -rf build-linux/wibo build-linux/tools/sjiswrap.exe build-linux/compilers build-linux/binutils
+  python3 tools/download_tool.py wibo build-linux/wibo --tag 0.7.0
+  python3 tools/download_tool.py sjiswrap build-linux/tools/sjiswrap.exe --tag v1.2.2
+  python3 tools/download_tool.py compilers build-linux/compilers --tag 20251118
+  python3 tools/download_tool.py binutils build-linux/binutils --tag 2.42-2
 fi
 
 chmod +x tools/pah/*.sh
