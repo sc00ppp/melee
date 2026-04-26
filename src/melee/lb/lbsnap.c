@@ -298,6 +298,7 @@ int lbSnap_8001DF20(void)
 int lbSnap_8001DF6C(int chan)
 {
     struct Unk80433380_48* ptr = &lbSnap_80433380.x48[chan];
+    struct Unk803BACC8* new_var;
     char text[0x21];
     int ret;
     PAD_STACK(8);
@@ -315,7 +316,8 @@ int lbSnap_8001DF6C(int chan)
             lbSnap_80433380.x0->xC +
             ((int) &lbSnap_80433380.x0->x38 - (int) &lbSnap_80433380.x0->x0);
         lbSnap_803BACC8.x1C = lbSnap_80433380.x0;
-        ret = lb_8001BB48(chan, text, &lbSnap_803BACC8.x14, &lbSnap_803BACC8,
+        new_var = &lbSnap_803BACC8;
+        ret = lb_8001BB48(chan, text, &new_var->x14, &lbSnap_803BACC8,
                           lbSnap_80433380.x4_string,
                           lbSnap_80433380.x44_LbMcSnap_MemSnapIconData[0],
                           lbSnap_80433380.x44_LbMcSnap_MemSnapIconData[1], 0);
