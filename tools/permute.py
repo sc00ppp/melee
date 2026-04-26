@@ -1214,6 +1214,7 @@ def cmd_harvest(args: argparse.Namespace) -> None:
 
     matched: list[tuple[str, int, Path]] = []
     false_pos: list[tuple[str, int, Path, set[str]]] = []
+    already_matched: list[tuple[str, bool]] = []  # (func, is_active_permuter)
     plateau: list[tuple[str, int, float, bool, bool]] = []
     progressing: list[tuple[str, int, float, bool]] = []
     no_outputs: list[str] = []
@@ -1232,10 +1233,12 @@ def cmd_harvest(args: argparse.Namespace) -> None:
         is_active = func in active_funcs
 
         if score == 0:
-            # Already-committed match? Skip — leftover nonmatchings/<func>/
-            # dir from before commit-match doesn't mean it's pending port.
+            # If already at fuzzy=100, leftover nonmatchings dir from a
+            # past run. Surface separately so the user can kill any
+            # permuter still running on it.
             cur_fuzzy = _current_fuzzy_pct(func)
             if cur_fuzzy is not None and cur_fuzzy >= 100.0:
+                already_matched.append((func, is_active))
                 continue
             blockers = func_blocker_tags(func)
             if blockers and not args.show_false_positives:
@@ -1254,6 +1257,14 @@ def cmd_harvest(args: argparse.Namespace) -> None:
             print(f"  {func}: {rel_path}")
             print(f"    diff against base.c, port the change to src/, then:")
             print(f"    python tools/permute.py commit-match {func}")
+
+    if already_matched:
+        print()
+        print("=== ALREADY MATCHED — kill any active permuter on these ===")
+        for func, is_active in already_matched:
+            tag = "[active — kill it]" if is_active else "[idle — leftover dir]"
+            cmd = f"  python tools/permute.py permute-stop {func}" if is_active else ""
+            print(f"  {tag} {func}{('  →' + cmd) if cmd else ''}")
 
     if false_pos:
         print()
