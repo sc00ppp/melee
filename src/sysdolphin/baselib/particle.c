@@ -1336,7 +1336,7 @@ s32 hsd_80393328(void)
     }
     result = 1;
     startTick = OSGetTick();
-    ticksPerUnit = *(u32*) 0x800000F8 >> 2;
+    ticksPerUnit = (*(u32*) 0x800000F8 >> 2) & 0xFFFFFFFFFFFFFFFF;
     do {
         hsd_80392E80();
         if (hsd_804D78B0 == 0) {
@@ -1988,7 +1988,7 @@ void hsd_80394314(void)
     hsd_804CF810.xC4 = 0;
 }
 
-// @TODO: Currently 94.99% match - obj file has extra addi for lis/addi
+// @TODO: Currently 94.10% match - obj file has extra addi for lis/addi
 /// pair resolution; linked code matches 100%
 void hsd_80394434(void* text)
 {
