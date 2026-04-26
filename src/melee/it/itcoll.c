@@ -38,8 +38,8 @@
 /* 271D2C */ static void it_80271D2C(Item_GObj* arg_item_gobj);
 /* 271F78 */ static void it_80271F78(Item_GObj* arg_item_gobj);
 
-/// static s8 it_803F1360[0x16] = "damage log over %d!!\n";
-/// static s8 it_803F1378[9] = "itcoll.c";
+static char it_803F1360[0x16] = "damage log over %d!!\n";
+static char it_803F1378[9] = "itcoll.c";
 static u32 it_803F1384[20] = {
     /* unable to generate initializer: unknown type */
     1000, // .4byte 0x000003E8
@@ -92,7 +92,8 @@ extern u8 it_804D6D1C[4];
 /// extern struct LogEntry it_804A0E70[n_log_entries];
 extern struct HSD_ObjAllocUnk7 it_804A0E70[15];
 
-void it_8026F9AC(s32 arg0, void* fighter, HitCapsule* hit, HurtCapsule* hurt)
+void it_8026F9AC(s32 arg0, void* fighter, HitCapsule* hit, void* unused,
+                 HurtCapsule* hurt)
 {
     const int log_size = ARRAY_SIZE(it_804A0E70);
     if (it_804D6D18 < log_size) {
@@ -103,8 +104,8 @@ void it_8026F9AC(s32 arg0, void* fighter, HitCapsule* hit, HurtCapsule* hurt)
         it_804D6D18++;
         return;
     }
-    OSReport("damage log over %d!!\n", log_size);
-    HSD_ASSERT(105, 0);
+    OSReport(it_803F1360, log_size);
+    __assert(it_803F1378, 0x69, "0");
 }
 
 void it_8026FA2C(Item* arg_item0, HitCapsule* arg_hit, s32 arg2,
@@ -481,7 +482,8 @@ void it_802703E8(Item_GObj* arg_item_gobj)
                                         }
                                         // it_8026F9AC(1, fighter, hit,
                                         // arg_item, hurt);
-                                        it_8026F9AC(1, fighter, hit, hurt);
+                                        it_8026F9AC(1, fighter, hit, arg_item,
+                                                    hurt);
                                         it_8027B378(
                                             (Fighter_GObj*) fighter->gobj,
                                             (Item_GObj*) arg_item->entity,
@@ -745,7 +747,8 @@ void it_802706D0(Item_GObj* arg_item_gobj)
                                         }
                                         // it_8026F9AC(2, item, hit, arg_item,
                                         // arg_hurt);
-                                        it_8026F9AC(2, item, hit, arg_hurt);
+                                        it_8026F9AC(2, item, hit, arg_item,
+                                                    arg_hurt);
                                         it_8027B408(
                                             (Item_GObj*) item->entity,
                                             (Item_GObj*) arg_item->entity,
