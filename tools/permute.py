@@ -1708,6 +1708,312 @@ def _classify_mismatch(target_text: str, base_text: str) -> str:
     return "instruction"
 
 
+_BRIEF_CACHE_DIR = BUILD_LINUX / "briefs"
+
+
+def _read_function_body(c_file: Path, func: str) -> str:
+    """Extract the function body from a .c file. Returns C source or empty string."""
+    try:
+        c_text = c_file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    fn_def_rx = re.compile(
+        rf"^[a-zA-Z_][\w\s\*]*?\b{re.escape(func)}\s*\([^;)]*\)\s*\n?\s*\{{",
+        re.MULTILINE,
+    )
+    m = fn_def_rx.search(c_text)
+    if not m:
+        return ""
+    body_start = c_text.find("{", m.end() - 1)
+    if body_start < 0:
+        return ""
+    depth = 0
+    for i in range(body_start, len(c_text)):
+        if c_text[i] == "{":
+            depth += 1
+        elif c_text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return c_text[m.start():i + 1]
+    return ""
+
+
+def _classify_brief_mismatch(target_text: str, base_text: str) -> str:
+    """Categorize a mismatched instruction for compact-brief.
+
+    Categories:
+    - permuter-false-positive: reloc-symbol diffs (post-link bytes match).
+    - frame-size: stwu/stmw/lmw involving r1 (prologue/epilogue frame).
+    - stack-offset: load/store with r1 base, different immediate offset.
+    - regalloc: same opcode/immediate skeleton, different register numbers.
+    - real: opcode choice / operand swap / non-r1 immediate diff.
+
+    Order matters: r1-based diffs are checked before generic reloc/numerical-offset
+    so a `stwu r1, -0x70` vs `-0x68` lands as frame-size, not permuter-false-positive.
+    """
+    # Reloc-symbol class (anchor split, named-vs-anonymous): only when reloc
+    # markers actually present on both sides.
+    if any(m in target_text for m in _RELOC_MARKERS) or any(m in base_text for m in _RELOC_MARKERS):
+        cls = _classify_mismatch(target_text, base_text)
+        if cls == "reloc-symbol":
+            return "permuter-false-positive"
+
+    # Frame-size: prologue/epilogue ops with r1
+    t = target_text.lstrip()
+    b = base_text.lstrip()
+    for op in ("stwu", "stmw", "lmw"):
+        if (t.startswith(op) and "r1" in target_text) or (b.startswith(op) and "r1" in base_text):
+            return "frame-size"
+
+    # Stack-offset: r1-based load/store with different immediate
+    if "r1" in target_text and "r1" in base_text:
+        def strip_r1_imm(s: str) -> str:
+            return re.sub(r"-?0x[0-9a-fA-F]+\(r1\)", "(r1)", s)
+        if strip_r1_imm(target_text) == strip_r1_imm(base_text) and target_text != base_text:
+            return "stack-offset"
+
+    # Numerical-offset that wasn't r1-based — usually reloc-derived
+    if any(m in target_text for m in _RELOC_MARKERS) or any(m in base_text for m in _RELOC_MARKERS):
+        cls = _classify_mismatch(target_text, base_text)
+        if cls == "numerical-offset":
+            return "permuter-false-positive"
+    else:
+        def imm_skeleton(s: str) -> str:
+            return re.sub(r"0x[0-9a-fA-F]+", "IMM", s)
+        if imm_skeleton(target_text) == imm_skeleton(base_text) and target_text != base_text:
+            return "permuter-false-positive"
+
+    # Register-allocation: same instruction skeleton, different reg numbers
+    def reg_skeleton(s: str) -> str:
+        return re.sub(r"\br(?:[0-9]|1[0-9]|2[0-9]|3[01])\b", "rN", s)
+    if reg_skeleton(target_text) == reg_skeleton(base_text) and target_text != base_text:
+        return "regalloc"
+
+    return "real"
+
+
+def _get_diff_summary(func: str, build: bool = True) -> dict:
+    """Run objdiff for `func` and return a summary dict.
+
+    Result keys: strict_pct, fuzzy_pct, mismatches (list of (kind, target, base)),
+    c_file, rel_target, rel_base. On error returns dict with 'error' key.
+    """
+    import json as _json
+    try:
+        c_file = find_c_file(func)
+    except SystemExit as e:
+        return {"error": str(e), "c_file": None}
+    rel_c = rel(c_file)
+    rel_base = Path("build-linux") / "GALE01" / "src" / rel_c.relative_to("src").with_suffix(".o")
+    rel_target = Path("build-linux") / "GALE01" / "obj" / rel_c.relative_to("src").with_suffix(".o")
+    if build:
+        rc = wsl_ninja(rel_base.as_posix()).returncode
+        if rc != 0:
+            return {"error": f"build failed (exit {rc})", "c_file": c_file}
+    if not (ROOT / rel_base).exists():
+        return {"error": f"base object missing: {rel_base}", "c_file": c_file}
+    if not (ROOT / rel_target).exists():
+        return {"error": f"target object missing: {rel_target}", "c_file": c_file}
+
+    proc = subprocess.run(
+        [str(OBJDIFF_CLI), "diff", "-1", str(rel_target), "-2", str(rel_base),
+         func, "--format", "json", "-o", "-"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if proc.returncode != 0:
+        return {"error": f"objdiff: {proc.stderr.strip()}", "c_file": c_file}
+    data = _json.loads(proc.stdout)
+    target_sym = next((s for s in data.get("left", {}).get("symbols", []) if s.get("name") == func), None)
+    base_sym = next((s for s in data.get("right", {}).get("symbols", []) if s.get("name") == func), None)
+    if target_sym is None:
+        return {"error": f"function {func} not in target object", "c_file": c_file}
+    strict_pct = target_sym.get("match_percent")
+    if strict_pct is None and base_sym is not None:
+        strict_pct = base_sym.get("match_percent")
+
+    fuzzy_pct = _current_fuzzy_pct(func)
+
+    target_ins = target_sym.get("instructions") or []
+    base_ins = (base_sym.get("instructions") if base_sym else []) or []
+    mismatches = []
+    for t, b in zip(target_ins, base_ins):
+        kind = t.get("diff_kind", "NONE")
+        if kind in ("NONE", "EQUAL"):
+            continue
+        text_t = t.get("instruction", {}).get("formatted", "?")
+        text_b = b.get("instruction", {}).get("formatted", "?")
+        mismatches.append((kind, text_t, text_b))
+
+    return {
+        "strict_pct": strict_pct, "fuzzy_pct": fuzzy_pct,
+        "mismatches": mismatches, "c_file": c_file,
+        "rel_target": rel_target, "rel_base": rel_base,
+    }
+
+
+def cmd_brief_compact(args: argparse.Namespace) -> None:
+    """Emit a compact diagnostic for `func` (~3K of text vs prep's 25K).
+
+    Outputs:
+      - target/file/match status
+      - mismatch classifier summary
+      - top 'real' instruction-level mismatches
+      - TU-stuck warning if 2+ siblings logged stuck
+      - prior diagnosis line
+      - recommended action + canned log-stuck command if applicable
+      - function source body
+
+    Cached at build-linux/briefs/<func>.txt, invalidated on .c or .o mtime change.
+    """
+    func = args.func
+
+    try:
+        c_file = find_c_file(func)
+    except SystemExit as e:
+        print(f"target:   {func}\nERROR: {e}")
+        return
+    rel_c = rel(c_file)
+    rel_target = Path("build-linux") / "GALE01" / "obj" / rel_c.relative_to("src").with_suffix(".o")
+
+    cache_path = _BRIEF_CACHE_DIR / f"{func}.txt"
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+
+    if not args.no_cache and cache_path.exists():
+        try:
+            cache_mtime = cache_path.stat().st_mtime
+            c_mtime = c_file.stat().st_mtime
+            o_path = ROOT / rel_target
+            o_mtime = o_path.stat().st_mtime if o_path.exists() else 0
+            if cache_mtime >= max(c_mtime, o_mtime):
+                sys.stdout.write(cache_path.read_text(encoding="utf-8"))
+                return
+        except OSError:
+            pass
+
+    summary = _get_diff_summary(func, build=not args.no_build)
+    if "error" in summary:
+        msg = f"target:   {func}\nERROR: {summary['error']}\n"
+        sys.stdout.write(msg)
+        return
+
+    fuzzy = summary["fuzzy_pct"]
+    strict = summary["strict_pct"]
+
+    # Already-matched short-circuit
+    if fuzzy == 100.0 or (fuzzy is None and strict == 100.0):
+        out = (
+            f"target:   {func}\n"
+            f"file:     {rel(c_file).as_posix()}\n"
+            f"status:   ALREADY MATCHED — skip dispatch.\n"
+            f"  fuzzy={fuzzy}  strict={strict}\n"
+        )
+        sys.stdout.write(out)
+        cache_path.write_text(out, encoding="utf-8")
+        return
+
+    classes: dict[str, int] = {}
+    real_examples: list[tuple[str, str]] = []
+    for _kind, t, b in summary["mismatches"]:
+        cls = _classify_brief_mismatch(t, b)
+        classes[cls] = classes.get(cls, 0) + 1
+        if cls == "real" and len(real_examples) < 3:
+            real_examples.append((t, b))
+
+    total = sum(classes.values())
+    fp = classes.get("permuter-false-positive", 0)
+    real = classes.get("real", 0)
+    regalloc = classes.get("regalloc", 0)
+    frame_local = classes.get("frame-size", 0) + classes.get("stack-offset", 0)
+
+    notes = _parse_notes()
+    sym_cache = _load_or_build_symbol_cache()
+    tu_stuck_count: dict[str, int] = {}
+    for nfunc in notes:
+        tu_path = sym_cache.get(nfunc)
+        if tu_path:
+            tu_stuck_count[tu_path] = tu_stuck_count.get(tu_path, 0) + 1
+    cur_tu = sym_cache.get(func, str(rel_c))
+    tu_stucks = tu_stuck_count.get(cur_tu, 0)
+    direct_note = notes.get(func)
+
+    # Decide recommendation
+    rec_tags: list[str] = []
+    if total == 0:
+        recommendation = "match-attempt (no mismatches detected — re-check)"
+    elif fp == total:
+        recommendation = "log-stuck-immediately"
+        rec_tags = ["permuter-false-positive"]
+    elif tu_stucks >= 2 and (fp + frame_local) > real:
+        recommendation = "log-stuck-immediately"
+        rec_tags = ["permuter-false-positive", "tu-wide-data"] if fp else ["frame-size", "tu-wide-data"]
+    elif fp == 0 and (regalloc + real) > 0 and total <= 8:
+        recommendation = "permuter-territory (try --auto-permute --cluster after manual attempts)"
+    elif fuzzy is not None and fuzzy >= 99.95 and total <= 3:
+        recommendation = "match-attempt (high-quality near-miss)"
+    else:
+        recommendation = "match-attempt"
+
+    body = _read_function_body(c_file, func)
+    if len(body) > 4000:
+        body = body[:4000] + "\n  ... (truncated)\n"
+
+    lines: list[str] = []
+    lines.append(f"target:   {func}")
+    lines.append(f"file:     {rel(c_file).as_posix()}")
+    if fuzzy is not None:
+        lines.append(f"match:    fuzzy={fuzzy}%  strict={strict}%")
+    else:
+        lines.append(f"match:    strict={strict}%  (fuzzy unavailable — report.json stale)")
+
+    lines.append("")
+    lines.append(f"# diff classification ({total} mismatches):")
+    for cname in ("permuter-false-positive", "frame-size", "stack-offset", "regalloc", "real"):
+        if cname in classes:
+            lines.append(f"  {classes[cname]:3d}  {cname}")
+
+    if real_examples:
+        lines.append("")
+        lines.append("# top 'real' instruction-level mismatches:")
+        for t, b in real_examples:
+            lines.append(f"  target: {t}")
+            lines.append(f"  base:   {b}")
+
+    if tu_stucks >= 2:
+        lines.append("")
+        lines.append(f"# WARNING: TU '{cur_tu}' has {tu_stucks} logged stuck siblings — likely structural blocker.")
+
+    if direct_note:
+        lines.append("")
+        lines.append(f"# prior diagnosis for {func}:")
+        for bl in direct_note["body"].splitlines()[1:]:
+            if bl.strip() and not bl.startswith("**"):
+                lines.append(f"  {bl[:200]}")
+                break
+        lines.append(f"  tags: {', '.join(sorted(direct_note['tags']))}")
+
+    lines.append("")
+    lines.append(f"# recommended action: {recommendation}")
+
+    if recommendation.startswith("log-stuck-immediately"):
+        tags_str = ",".join(rec_tags) if rec_tags else "permuter-false-positive"
+        cls_summary = " + ".join(f"{n} {c}" for c, n in sorted(classes.items(), key=lambda x: -x[1]))
+        diag = f"{total} mismatches: {cls_summary}."
+        lines.append("# canned command:")
+        lines.append(
+            f"  python tools/permute.py log-stuck {func} "
+            f"--tags={tags_str} "
+            f"--diagnosis=\"{diag}\""
+        )
+
+    lines.append("")
+    lines.append("# function source:")
+    lines.append(body if body else "(could not extract function body from .c)")
+
+    out = "\n".join(lines) + "\n"
+    sys.stdout.write(out)
+    cache_path.write_text(out, encoding="utf-8")
+
+
 def _recent_matched_funcs(limit: int = 100) -> list[str]:
     """Names of functions matched in the last N commits (parsed from 'Match X' subjects)."""
     proc = subprocess.run(
@@ -2491,6 +2797,17 @@ def main() -> None:
     pbr.add_argument("--similar", action="store_true",
                      help="also include diagnoses from embedding-similar functions and recent matched siblings (slow: loads jina model)")
     pbr.set_defaults(handler=cmd_brief)
+
+    pcb = sub.add_parser(
+        "compact-brief",
+        help="emit a compact diagnostic for a function (~3K of text vs prep's 25K — for cheap subagent dispatch)",
+    )
+    pcb.add_argument("func")
+    pcb.add_argument("--no-cache", action="store_true",
+                     help="ignore the cached brief and recompute")
+    pcb.add_argument("--no-build", action="store_true",
+                     help="skip the implicit ninja rebuild (use existing base.o if present)")
+    pcb.set_defaults(handler=cmd_brief_compact)
 
     ppk = sub.add_parser("picker", help="list undecompiled functions sorted by difficulty")
     ppk.add_argument("--limit", type=int, default=30, help="max results (default 30)")
