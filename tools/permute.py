@@ -20,6 +20,8 @@ toolchain (see memory/project_permuter_setup.md for the topology).
 from __future__ import annotations
 
 import argparse
+import contextlib
+import os
 import re
 import subprocess
 import sys
@@ -43,6 +45,73 @@ def wsl(cmd: str, *, capture: bool = False) -> subprocess.CompletedProcess:
         text=True,
         check=False,
     )
+
+
+# Concurrent ninja invocations from many subagents thrash WSL/wibo. Cap with
+# a file-based semaphore so all permute.py callers serialize through N slots.
+# Override via env: PERMUTE_NINJA_SLOTS (default 3).
+NINJA_SLOTS = int(os.environ.get("PERMUTE_NINJA_SLOTS", "3"))
+_NINJA_LOCK_DIR = ROOT / "build-linux" / ".ninja-locks"
+_NINJA_LOCK_STALE_SEC = 1800  # 30 min: locks older than this are stale
+
+
+@contextlib.contextmanager
+def _ninja_slot():
+    """Wait for a free ninja slot before yielding. Caps concurrent ninja
+    runs across all permute.py processes at NINJA_SLOTS. Polls every 2s.
+
+    Stale locks (older than 30 min) are reclaimed automatically — handles
+    the case where a previous holder crashed without cleanup.
+    """
+    import time
+    _NINJA_LOCK_DIR.mkdir(parents=True, exist_ok=True)
+    pid = os.getpid()
+    waited = 0.0
+    while True:
+        # Reap stale locks (mtime-based; works cross-platform without psutil)
+        now = time.time()
+        for lock in _NINJA_LOCK_DIR.glob("slot-*.pid"):
+            try:
+                if now - lock.stat().st_mtime > _NINJA_LOCK_STALE_SEC:
+                    lock.unlink(missing_ok=True)
+            except OSError:
+                pass
+        # Try to claim a slot via exclusive-create
+        for i in range(NINJA_SLOTS):
+            lock_path = _NINJA_LOCK_DIR / f"slot-{i}.pid"
+            try:
+                fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                try:
+                    os.write(fd, f"{pid}\n".encode())
+                finally:
+                    os.close(fd)
+                if waited > 0:
+                    print(f"[ninja-slot] acquired slot {i} after {waited:.0f}s wait")
+                try:
+                    yield i
+                finally:
+                    try:
+                        lock_path.unlink()
+                    except OSError:
+                        pass
+                return
+            except FileExistsError:
+                continue
+        # All slots busy — wait. After 60s log a heads-up so user knows why.
+        if waited == 0:
+            print(f"[ninja-slot] all {NINJA_SLOTS} slots busy, waiting…")
+        time.sleep(2)
+        waited += 2
+
+
+def wsl_ninja(target_args: str = "", *, capture: bool = False) -> subprocess.CompletedProcess:
+    """Run `ninja <target_args>` in WSL, gated by the ninja-slot semaphore.
+
+    Use this in place of `wsl(f"ninja ...")` so concurrent callers serialize
+    through the slot pool instead of thrashing wibo/mwcc.
+    """
+    with _ninja_slot():
+        return wsl(f"ninja {target_args}".rstrip(), capture=capture)
 
 
 _SYMBOL_CACHE_PATH = ROOT / "build-linux" / "permute_symbol_cache.json"
@@ -156,7 +225,7 @@ def ensure_o(c_file: Path) -> Path:
     """Build the matched .o on the WSL side and return its repo-relative path."""
     rel_o = Path("build-linux") / "GALE01" / rel(c_file).with_suffix(".o")
     print(f"  [build] {rel_o.as_posix()}", flush=True)
-    rc = wsl(f"ninja {rel_o.as_posix()}").returncode
+    rc = wsl_ninja(rel_o.as_posix()).returncode
     if rc != 0:
         sys.exit(f"ninja failed (exit {rc})")
     if not (ROOT / rel_o).exists():
@@ -601,7 +670,7 @@ def cmd_diff(args: argparse.Namespace) -> None:
     # rebuild the .o, fuzzy stays stale relative to the new .o and a
     # real 100% match looks like a near-miss. Cheap (~3s) and worth it.
     print("[diff] building base + report.json…")
-    rc = wsl(f"ninja {rel_base.as_posix()} build-linux/GALE01/report.json").returncode
+    rc = wsl_ninja(f"{rel_base.as_posix()} build-linux/GALE01/report.json").returncode
     if rc != 0:
         sys.exit(f"build failed (exit {rc})")
 
@@ -909,7 +978,7 @@ def cmd_commit_match(args: argparse.Namespace) -> None:
     # a near-miss and we'd refuse to commit.
     rel_base = Path("build-linux") / "GALE01" / "src" / rel(c_file).relative_to("src").with_suffix(".o")
     rel_target = Path("build-linux") / "GALE01" / "obj" / rel(c_file).relative_to("src").with_suffix(".o")
-    rc = wsl(f"ninja {rel_base.as_posix()} build-linux/GALE01/report.json").returncode
+    rc = wsl_ninja(f"{rel_base.as_posix()} build-linux/GALE01/report.json").returncode
     if rc != 0:
         sys.exit(f"build failed; refusing to commit (exit {rc})")
 
@@ -1668,7 +1737,7 @@ def cmd_classify(args: argparse.Namespace) -> None:
 
     # Build base + report.json so the diff and fuzzy% are current
     if not args.skip_build:
-        rc = wsl(f"ninja {rel_base.as_posix()} build-linux/GALE01/report.json").returncode
+        rc = wsl_ninja(f"{rel_base.as_posix()} build-linux/GALE01/report.json").returncode
         if rc != 0:
             sys.exit(f"build failed (exit {rc})")
 
@@ -1809,7 +1878,7 @@ def cmd_dispatch(args: argparse.Namespace) -> None:
     if rel_objs:
         targets = " ".join(set(rel_objs)) + " build-linux/GALE01/report.json"
         print(f"[dispatch] building {len(set(rel_objs))} unique objects + report.json…")
-        rc = wsl(f"ninja {targets}").returncode
+        rc = wsl_ninja(targets).returncode
         if rc != 0:
             sys.exit(f"build failed (exit {rc})")
 
@@ -2115,7 +2184,7 @@ def cmd_picker(args: argparse.Namespace) -> None:
 
 def cmd_check(args: argparse.Namespace) -> None:
     print("[check] ninja…")
-    res = wsl("ninja", capture=True)
+    res = wsl_ninja(capture=True)
     out = res.stdout + res.stderr
     sys.stdout.write(res.stdout)
     sys.stderr.write(res.stderr)
