@@ -979,10 +979,27 @@ bool it_8026DDFC(Item_GObj* gobj)
     return true;
 }
 
+#pragma dont_inline on
 bool it_8026DE98(Item_GObj* gobj)
 {
-    return it_8026DDFC(gobj);
+    Item* ip = gobj->user_data;
+
+    ip->xD50_landNum += 1;
+    if (ip->xD50_landNum == 1) {
+        if (ip->xD54_throwNum != 0) {
+            u8* tmp = &it_804D6D28->x48_byte;
+            if ((ip->xD54_throwNum == ((*tmp >> 4) & 0xF)) ||
+                (HSD_Randi(*tmp & 0xF) == 0))
+            {
+                ip->destroy_type = 1;
+                Item_8026A8EC(gobj);
+                return false;
+            }
+        }
+    }
+    return true;
 }
+#pragma dont_inline reset
 
 bool it_8026DF34(Item_GObj* gobj)
 {
@@ -1093,7 +1110,7 @@ inline bool it_8026E_inline(Item_GObj* gobj)
     cond2 |= it_80276308(gobj);
     cond2 |= it_802763E0(gobj);
     cond = cond2;
-    return cond & 0xF;
+    return cond;
 }
 
 bool it_8026E15C_inline1(Item_GObj* gobj)
@@ -1111,7 +1128,7 @@ void it_8026E15C(Item_GObj* gobj, HSD_GObjEvent arg1)
     bool res = it_8026E_inline(gobj);
     u8 _[22];
 
-    if (res) {
+    if (res & 0xF) {
         it_80276FC4(gobj, res);
         if (res & 1) {
             if (it_8026E15C_inline1(gobj) && it_8026DC24(gobj)) {
@@ -1136,9 +1153,9 @@ void it_8026E248(Item_GObj* gobj, HSD_GObjEvent arg1)
 {
     bool res2;
     bool res = it_8026E_inline(gobj);
-    PAD_STACK(26);
+    PAD_STACK(18);
 
-    if (res) {
+    if (res & 0xF) {
         it_80276FC4(gobj, res);
         if (res & 1) {
             if (it_8026DE98(gobj) && it_8026DC24(gobj)) {
