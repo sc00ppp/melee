@@ -284,13 +284,15 @@ int lbSnap_8001DE8C(void* arg0)
 
 int lbSnap_8001DF20(void)
 {
+    struct Unk803BACC8* new_var;
     // This is probably an offsetof call, but I don't know what pointer is in
     // xC
     lbSnap_803BACC8.x14 =
         lbSnap_80433380.x0->xC +
         ((int) &lbSnap_80433380.x0->x38 - (int) &lbSnap_80433380.x0->x0);
     lbSnap_803BACC8.x1C = lbSnap_80433380.x0;
-    return lb_8001C4A8(&lbSnap_803BACC8.x14, &lbSnap_803BACC8);
+    new_var = &lbSnap_803BACC8;
+    return lb_8001C4A8(&new_var->x14, &lbSnap_803BACC8);
 }
 
 int lbSnap_8001DF6C(int chan)
