@@ -665,12 +665,16 @@ def cmd_diff(args: argparse.Namespace) -> None:
     print(f"target:   {rel_target.as_posix()}")
     print(f"base:     {rel_base.as_posix()}")
 
-    # Build the .o AND refresh report.json. report.json's
-    # fuzzy_match_percent is the project's official metric; if we only
-    # rebuild the .o, fuzzy stays stale relative to the new .o and a
-    # real 100% match looks like a near-miss. Cheap (~3s) and worth it.
-    print("[diff] building base + report.json…")
-    rc = wsl_ninja(f"{rel_base.as_posix()} build-linux/GALE01/report.json").returncode
+    # By default, build only the .o (fast, ~5-10s) and show objdiff strict.
+    # Subagents iterate using strict %; final verification via commit-match
+    # which forces a report.json rebuild for the authoritative fuzzy %.
+    # Pass --with-fuzzy to also rebuild report.json (slower, ~30s).
+    if args.with_fuzzy:
+        print("[diff] building base + report.json…")
+        rc = wsl_ninja(f"{rel_base.as_posix()} build-linux/GALE01/report.json").returncode
+    else:
+        print("[diff] building base (.o only — pass --with-fuzzy for report.json)…")
+        rc = wsl_ninja(rel_base.as_posix()).returncode
     if rc != 0:
         sys.exit(f"build failed (exit {rc})")
 
@@ -714,23 +718,26 @@ def cmd_diff(args: argparse.Namespace) -> None:
         pct = base_sym.get("match_percent")
 
     # report.json's fuzzy_match_percent is the official dashboard metric and is
-    # more lenient than objdiff CLI's per-instruction match. Show both, but use
-    # the fuzzy one as the headline since that's what the project tracks.
+    # more lenient than objdiff CLI's per-instruction match. Only read it when
+    # --with-fuzzy was passed (and we just rebuilt report.json) — otherwise it's
+    # stale and would mislead. Subagents iterate using strict; commit-match
+    # always rebuilds report.json for the authoritative fuzzy verdict.
     fuzzy_pct = None
-    for report_path in (BUILD_LINUX / "GALE01" / "report.json", ROOT / "build" / "GALE01" / "report.json"):
-        if report_path.exists():
-            try:
-                rep = json.loads(report_path.read_text())
-                for u in rep.get("units", []):
-                    for fn in (u.get("functions") or []):
-                        if fn.get("name") == func:
-                            fuzzy_pct = fn.get("fuzzy_match_percent")
+    if args.with_fuzzy:
+        for report_path in (BUILD_LINUX / "GALE01" / "report.json", ROOT / "build" / "GALE01" / "report.json"):
+            if report_path.exists():
+                try:
+                    rep = json.loads(report_path.read_text())
+                    for u in rep.get("units", []):
+                        for fn in (u.get("functions") or []):
+                            if fn.get("name") == func:
+                                fuzzy_pct = fn.get("fuzzy_match_percent")
+                                break
+                        if fuzzy_pct is not None:
                             break
-                    if fuzzy_pct is not None:
-                        break
-                break
-            except (OSError, json.JSONDecodeError):
-                continue
+                    break
+                except (OSError, json.JSONDecodeError):
+                    continue
 
     if fuzzy_pct is not None and fuzzy_pct != pct:
         print(f"\nmatch: {fuzzy_pct}% (fuzzy, dashboard metric)")
@@ -2370,6 +2377,11 @@ def main() -> None:
         "--cluster",
         action="store_true",
         help="dispatch to local p@h cluster (`-J` mode), bypassing the local CPU cap. Requires tools/pah/ controller running.",
+    )
+    pd.add_argument(
+        "--with-fuzzy",
+        action="store_true",
+        help="also rebuild report.json so fuzzy_match_percent is current (~30s extra). Default: skip — use commit-match for fuzzy verification.",
     )
     pd.set_defaults(handler=cmd_diff)
 
