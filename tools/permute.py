@@ -1232,6 +1232,11 @@ def cmd_harvest(args: argparse.Namespace) -> None:
         is_active = func in active_funcs
 
         if score == 0:
+            # Already-committed match? Skip — leftover nonmatchings/<func>/
+            # dir from before commit-match doesn't mean it's pending port.
+            cur_fuzzy = _current_fuzzy_pct(func)
+            if cur_fuzzy is not None and cur_fuzzy >= 100.0:
+                continue
             blockers = func_blocker_tags(func)
             if blockers and not args.show_false_positives:
                 false_pos.append((func, score, path, blockers))
@@ -1539,6 +1544,11 @@ def cmd_backlog(args: argparse.Namespace) -> None:
             if func in active_funcs:
                 continue
             if is_structural_blocker(func):
+                continue
+            # Skip if already matched in current build (a leftover nonmatchings/<func>/
+            # dir from before commit-match doesn't mean there's still work to do).
+            cur_fuzzy = _current_fuzzy_pct(func)
+            if cur_fuzzy is not None and cur_fuzzy >= 100.0:
                 continue
             best = _best_output(func)
             if best is None:
