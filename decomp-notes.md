@@ -97,8 +97,8 @@ the last few mismatches.
 
 ## ftCo_80093BC0 (`src/melee/ft/chara/ftCommon/ftCo_Guard.c`) — stack-offset + float-literal
 
-- **Tags:** `stack-offset`, `float-literal`
-- **Best fuzzy:** 99.91% (Opus subagent — cluster permuter dispatched)
+- **Tags:** `stack-offset`, `float-literal`, `permuter-false-positive`
+- **Best fuzzy:** 99.91% (Opus subagent — cluster permuter dispatched, score=0 outputs are linker-equivalent but objdiff still flags reloc-symbol mismatch)
 - **Diagnosis:** 10 mismatches across two issues:
   1. AbsorbDesc stack offset shifted by +4 (target `r1+0x14`, ours `r1+0x10`) from inlined `ftCo_80092450`.
   2. Float constants `1.0f`/`0.0f` use named SDA2 globals `ftCo_804D8568`/`ftCo_804D8538` in target vs anonymous `@289`/`@212` literal pool in ours.
@@ -156,6 +156,23 @@ the last few mismatches.
 - **Best fuzzy:** 99.97% (mama tried, didn't push)
 - **Blocker:** float literal `@293@sda21` should be `it_804DC73C@sda21` — needs a named float global with an explicit declaration so mwcc emits it as a separate symbol rather than a placeholder. Multiple float refs at related addresses.
 - **Likely fix:** declare the floats as named externs (similar to grVenom/grKinokoRoute pattern), wire the C to use those.
+
+## fn_80186EFC (`src/melee/gm/gm_1832.c`) — cross-tu-globals + permuter-false-positive
+
+- **Tags:** `cross-tu-globals`, `permuter-false-positive`
+- **Best fuzzy:** 99.8571%
+- **Diagnosis:** 2 BSS-anchor mismatches: target uses lbl_804736B0@ha direct, ours emits ...bss.0@ha + 0x158 because lbl_804735A8 (0x40) and lbl_804735E8 (0x118) are grouped into same BSS group ahead of it. Strict-instruction reaches 100% with int* x4 = &state->x4 wrapper, but report.json fuzzy stays at 96.21% because reloc symbol differs.
+- **Tried:** int* x4 = &state->x4 pointer-into-field hint (got strict 100% but not fuzzy); cluster permuter ran 40k+ iterations and emitted score=0 outputs that were linker-equivalent but objdiff still flagged reloc symbol mismatch.
+- **Likely fix:** TU-wide BSS layout fix in gm_1832.c: declare lbl_8047368C (0x24) before lbl_804736B0; ensure lbl_804735E8 has size 0xA4. Multi-function cross-TU work.
+
+## gm_80173754 (`src/melee/gm/gm_16F1.c`) — cross-tu-globals + permuter-false-positive
+
+- **Tags:** `cross-tu-globals`, `permuter-false-positive`
+- **Best fuzzy:** 99.8788%
+- **Diagnosis:** 9 BSS-anchor mismatches all from MWCC choosing lbl_8046DBC8 (= bss.0, first BSS symbol) as anchor; target wants lbl_8046DBD8@ha + 0x0 (offset diff 0x10). Source already uses tmp = &lbl_8046DBD8 pointer trick — doesn't help because anchor is determined by BSS variable ordering, not pointer use.
+- **Tried:** pointer trick already in source; permuter ran 19k+ iterations, found score=0 outputs that turned out linker-equivalent but objdiff flags reloc-symbol diff.
+- **Likely fix:** reorder BSS so lbl_8046DBD8 lands before lbl_8046DBC8, OR insert intervening BSS variables that push lbl_8046DBD8 to offset 0x10 within bss.0. Cross-TU layout work.
+
 
 ## Cross-cutting observations (use these as priors)
 

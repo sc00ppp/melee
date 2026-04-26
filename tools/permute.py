@@ -1124,9 +1124,23 @@ def cmd_harvest(args: argparse.Namespace) -> None:
         return
 
     active_funcs = {f for f, _, _ in list_active_permuters()}
+    notes = _parse_notes()
+    # Tags that mean "permuter cannot finish this — TU-layout blocker."
+    # If a func has any of these tags, score=0 outputs are presumed
+    # false-positive (linker-equivalent but reloc-symbol mismatched).
+    BLOCKER_TAGS = {"permuter-false-positive", "tu-data-osreport",
+                    "tu-wide-data", "cross-tu-globals", "data-symbols-missing"}
+
+    def func_blocker_tags(f: str) -> set[str]:
+        e = notes.get(f)
+        return e["tags"] & BLOCKER_TAGS if e else set()
+
+    def func_in_notes(f: str) -> bool:
+        return f in notes
 
     matched: list[tuple[str, int, Path]] = []
-    plateau: list[tuple[str, int, float, bool]] = []
+    false_pos: list[tuple[str, int, Path, set[str]]] = []
+    plateau: list[tuple[str, int, float, bool, bool]] = []
     progressing: list[tuple[str, int, float, bool]] = []
     no_outputs: list[str] = []
 
@@ -1144,9 +1158,13 @@ def cmd_harvest(args: argparse.Namespace) -> None:
         is_active = func in active_funcs
 
         if score >= 100:
-            matched.append((func, score, path))
+            blockers = func_blocker_tags(func)
+            if blockers and not args.show_false_positives:
+                false_pos.append((func, score, path, blockers))
+            else:
+                matched.append((func, score, path))
         elif age > plateau_cap:
-            plateau.append((func, score, age, is_active))
+            plateau.append((func, score, age, is_active, func_in_notes(func)))
         else:
             progressing.append((func, score, age, is_active))
 
@@ -1158,12 +1176,20 @@ def cmd_harvest(args: argparse.Namespace) -> None:
             print(f"    diff against base.c, port the change to src/, then:")
             print(f"    python tools/permute.py commit-match {func}")
 
+    if false_pos:
+        print()
+        print("=== SUPPRESSED HITS (known TU-layout blockers — score=0 doesn't translate to fuzzy=100) ===")
+        for func, score, path, blockers in false_pos:
+            print(f"  {func} [{', '.join(sorted(blockers))}]")
+        print(f"  ({len(false_pos)} suppressed; pass --show-false-positives to see them anyway)")
+
     if plateau:
         print()
         print("=== PLATEAU (ready for re-dispatch) ===")
-        for func, score, age, is_active in plateau:
+        for func, score, age, is_active, in_notes in plateau:
             tag = "[active]" if is_active else "[idle]  "
-            print(f"  {tag} {func}: best={score}%  no improvement for {age/60:.0f}min")
+            note_marker = "  [in-notes]" if in_notes else ""
+            print(f"  {tag} {func}: best={score}%  no improvement for {age/60:.0f}min{note_marker}")
 
     if progressing:
         print()
@@ -1179,8 +1205,8 @@ def cmd_harvest(args: argparse.Namespace) -> None:
             print(f"  {func}")
 
     print()
-    print(f"summary: {len(matched)} matched, {len(plateau)} plateau, "
-          f"{len(progressing)} progressing, {len(no_outputs)} no-outputs")
+    print(f"summary: {len(matched)} matched, {len(false_pos)} false-positive (suppressed), "
+          f"{len(plateau)} plateau, {len(progressing)} progressing, {len(no_outputs)} no-outputs")
 
 
 _NOTES_PATH = ROOT / "decomp-notes.md"
@@ -1726,6 +1752,8 @@ def main() -> None:
                     help="treat a run as plateaued after N min without a new output (default 15)")
     ph.add_argument("--show-empty", action="store_true",
                     help="also list nonmatchings/ dirs with no outputs yet")
+    ph.add_argument("--show-false-positives", action="store_true",
+                    help="don't suppress score=0 hits for funcs tagged as TU-layout blockers in decomp-notes")
     ph.set_defaults(handler=cmd_harvest)
 
     po = sub.add_parser("outputs", help="show permuter zero-score output diffs for a function (port candidate review)")
