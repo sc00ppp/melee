@@ -1919,14 +1919,15 @@ inline int fn_801884F8_inline(void)
 int fn_801884F8(void)
 {
     int result;
+    TrainingModeState* state = &lbl_80473700;
 
     result = pl_80041300(0);
     if (result != 0) {
-        lbl_80473700.result_cache[0] = result;
-        lbl_80473700.result_cache[1] = 1;
+        state->result_cache[0] = result;
+        state->result_cache[1] = 1;
     }
-    if (lbl_80473700.result_cache[1] != 0) {
-        result = lbl_80473700.result_cache[0];
+    if (state->result_cache[1] != 0) {
+        result = state->result_cache[0];
     }
     return result;
 }
