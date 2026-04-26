@@ -703,21 +703,31 @@ def cmd_diff(args: argparse.Namespace) -> None:
     ):
         active = list_active_permuters()
         max_concurrent = getattr(args, "max_concurrent", DEFAULT_MAX_CONCURRENT_PERMUTERS)
-        if any(f == func for f, _ in active):
+        use_cluster = getattr(args, "cluster", False)
+        local_active = [(f, p) for f, p, c in active if not c]
+        if any(f == func for f, _, _ in active):
             print(f"\n[diff] permuter for {func} already running (skipping)")
-        elif len(active) >= max_concurrent:
+        elif not use_cluster and len(local_active) >= max_concurrent:
             print(
-                f"\n[diff] near-miss but {len(active)}/{max_concurrent} permuters already running — not launching."
+                f"\n[diff] near-miss but {len(local_active)}/{max_concurrent} local permuters running — not launching."
+                f"\n       pass --cluster to dispatch to the p@h cluster instead, or"
                 f"\n       run `python tools/permute.py budget` to see them."
             )
         else:
-            print(f"\n[diff] near-miss ({len(mismatches)} insns off) — launching permuter in background")
-            _launch_permuter_background(c_file, func)
+            where = "cluster" if use_cluster else "local"
+            print(f"\n[diff] near-miss ({len(mismatches)} insns off) — launching {where} permuter in background")
+            _launch_permuter_background(c_file, func, cluster=use_cluster)
 
 
-def _launch_permuter_background(c_file: Path, func: str) -> None:
+def _launch_permuter_background(c_file: Path, func: str, cluster: bool = False) -> None:
     """Set up nonmatchings/<func>/ if not present, then launch permuter
     in the background. Logs go to build-linux/permuter-<func>.log.
+
+    cluster=True dispatches to the local p@h cluster (vendored decomp-permuter
+    `-J` mode), which uses near-zero local CPU. Use this when the subagent
+    wants to fire-and-forget a permuter-territory near-miss without burning
+    the local CPU budget. A `permuter-<func>.cluster` marker file is created
+    so `budget` and `permute-stop` can distinguish cluster jobs from local.
     """
     nm_dir = ROOT / "nonmatchings" / func
     if not nm_dir.exists():
@@ -758,16 +768,35 @@ def _launch_permuter_background(c_file: Path, func: str) -> None:
 
     # Self-contained runner script: redirects its own output INSIDE WSL so
     # the log keeps being written even after Python's wsl.exe parent exits.
+    if cluster:
+        # Cluster mode: -J tells permuter.py to use the p@h controller.
+        # PATH includes pah-shims (per tools/pah/run-distributed-permuter.ps1).
+        permuter_args = "-J --show-errors"
+        path_export = (
+            'export PATH="$(pwd)/build-linux/pah-shims:$(pwd)/build-linux/binutils:$PATH"\n'
+        )
+    else:
+        permuter_args = "-j 4 --show-errors"
+        path_export = 'export PATH="$(pwd)/build-linux/binutils:$PATH"\n'
+
     runner_script = (
         "#!/usr/bin/env bash\n"
         f"exec > {shlex_quote(log_wsl)} 2>&1 < /dev/null\n"
         f"echo $$ > {shlex_quote(pid_wsl)}\n"
         f"cd {WSL_ROOT}\n"
-        'export PATH="$(pwd)/build-linux/binutils:$PATH"\n'
-        f"exec vendor/decomp-permuter/.venv-linux/bin/python vendor/decomp-permuter/permuter.py "
-        f"{rel(nm_dir).as_posix()}/ -j 4 --show-errors\n"
+        + path_export
+        + f"exec vendor/decomp-permuter/.venv-linux/bin/python vendor/decomp-permuter/permuter.py "
+        f"{rel(nm_dir).as_posix()}/ {permuter_args}\n"
     )
     runner_path.write_bytes(runner_script.encode())
+
+    # Cluster marker — read by `budget` and `permute-stop` to distinguish
+    # cluster jobs (don't count against local CPU cap) from local ones.
+    cluster_marker = BUILD_LINUX / f"permuter-{func}.cluster"
+    if cluster:
+        cluster_marker.write_text("")
+    else:
+        cluster_marker.unlink(missing_ok=True)
 
     if pid_path.exists():
         pid_path.unlink()
@@ -812,9 +841,9 @@ def shlex_quote(s: str) -> str:
 DEFAULT_MAX_CONCURRENT_PERMUTERS = 2
 
 
-def list_active_permuters() -> list[tuple[str, str]]:
-    """Return [(func_name, wsl_pid)] for each running permuter we tracked."""
-    out: list[tuple[str, str]] = []
+def list_active_permuters() -> list[tuple[str, str, bool]]:
+    """Return [(func_name, wsl_pid, is_cluster)] for each running permuter."""
+    out: list[tuple[str, str, bool]] = []
     for pidfile in BUILD_LINUX.glob("permuter-*.pid"):
         if pidfile.name.endswith(".winpid"):
             continue
@@ -826,19 +855,23 @@ def list_active_permuters() -> list[tuple[str, str]]:
         # Verify the process is actually still alive
         check = wsl(f"kill -0 {pid} 2>/dev/null && echo alive", capture=True)
         if "alive" in check.stdout:
-            out.append((func, pid))
+            is_cluster = (BUILD_LINUX / f"permuter-{func}.cluster").exists()
+            out.append((func, pid, is_cluster))
         else:
             # Reap stale pidfiles
             pidfile.unlink(missing_ok=True)
             (BUILD_LINUX / f"permuter-{func}.winpid").unlink(missing_ok=True)
+            (BUILD_LINUX / f"permuter-{func}.cluster").unlink(missing_ok=True)
     return out
 
 
 def cmd_budget(args: argparse.Namespace) -> None:
     """Print active permuters and current CPU budget status."""
     active = list_active_permuters()
-    print(f"active permuters: {len(active)} / {args.max_concurrent}")
-    for func, pid in active:
+    local = [(f, p) for f, p, c in active if not c]
+    cluster = [(f, p) for f, p, c in active if c]
+    print(f"active permuters: {len(local)} local / {args.max_concurrent} cap, {len(cluster)} cluster (uncapped)")
+    for func, pid, is_cluster in active:
         log = BUILD_LINUX / f"permuter-{func}.log"
         last = ""
         if log.exists():
@@ -847,11 +880,12 @@ def cmd_budget(args: argparse.Namespace) -> None:
                 last = tail[-1][:120] if tail else ""
             except OSError:
                 pass
-        print(f"  {func}  pid={pid}  {last}")
+        tag = "[cluster]" if is_cluster else "[local]  "
+        print(f"  {tag} {func}  pid={pid}  {last}")
     if not active:
         print("  (no active permuters)")
-    free = max(0, args.max_concurrent - len(active))
-    print(f"\ncan launch {free} more before hitting cap")
+    free = max(0, args.max_concurrent - len(local))
+    print(f"\ncan launch {free} more local (cluster jobs are uncapped)")
 
 
 def cmd_commit_match(args: argparse.Namespace) -> None:
@@ -950,6 +984,8 @@ def cmd_permute_stop(args: argparse.Namespace) -> None:
             subprocess.run(["taskkill", "/F", "/T", "/PID", winpid], capture_output=True)
         killed.append(f"win pid {winpid}")
         winpid_path.unlink(missing_ok=True)
+    # Clear cluster marker if present
+    (BUILD_LINUX / f"permuter-{args.func}.cluster").unlink(missing_ok=True)
     if not killed:
         sys.exit(f"no pidfiles for {args.func} — was permuter launched?")
     print(f"[permute-stop] killed {', '.join(killed)}")
@@ -1167,7 +1203,12 @@ def main() -> None:
         "--max-concurrent",
         type=int,
         default=DEFAULT_MAX_CONCURRENT_PERMUTERS,
-        help=f"refuse to launch a new permuter when this many already running (default {DEFAULT_MAX_CONCURRENT_PERMUTERS})",
+        help=f"refuse to launch a new local permuter when this many already running (default {DEFAULT_MAX_CONCURRENT_PERMUTERS})",
+    )
+    pd.add_argument(
+        "--cluster",
+        action="store_true",
+        help="dispatch to local p@h cluster (`-J` mode), bypassing the local CPU cap. Requires tools/pah/ controller running.",
     )
     pd.set_defaults(handler=cmd_diff)
 
