@@ -1063,10 +1063,12 @@ inline HSD_FogDesc* foo(void)
     StageCallbacks* temp_r29;
     int temp_r30;
     int i;
+    UnkArchiveStruct* archive;
 
     grDatFiles_801C6324();
-    temp_r30 = grDatFiles_801C6324()->unk4->unkC;
+    archive = grDatFiles_801C6324();
     temp_r29 = Ground_803DFEDC[stage_info.internal_stage_id]->callbacks;
+    temp_r30 = archive->unk4->unkC;
     grDatFiles_801C6324();
     for (i = 0; i < temp_r30; i++) {
         phi_r29 = &temp_r29[i];
@@ -2929,15 +2931,16 @@ s32 Ground_801C5840(void)
 
 void Ground_801C5878(void)
 {
+    s32 temp;
     PAD_STACK(8);
     tyDisplay_8031C2CC();
     if (gm_8016B498() != 0) {
-        int temp_r30 = tyDisplay_8031C2EC();
-        un_8031C454(temp_r30);
-        stage_info.x6E4[0] = temp_r30;
-    } else {
-        stage_info.x6E4[0] = -1;
+        temp = tyDisplay_8031C2EC();
+        un_8031C454(temp);
+        stage_info.x6E4[0] = temp;
+        return;
     }
+    stage_info.x6E4[0] = -1;
 }
 
 Item_GObj* Ground_801C58E0(s32 arg0, s32 arg1)
