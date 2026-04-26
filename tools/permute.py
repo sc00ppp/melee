@@ -1548,6 +1548,38 @@ def cmd_backlog(args: argparse.Namespace) -> None:
         e = notes.get(f)
         return bool(e and (e["tags"] & BLOCKER_TAGS))
 
+    # Per-TU stuck count for --ready / --no-stuck-tu filters
+    sym_cache = _load_or_build_symbol_cache()
+    tu_stuck_count: dict[str, int] = {}
+    for nfunc in notes:
+        tu_path = sym_cache.get(nfunc)
+        if tu_path:
+            tu_stuck_count[tu_path] = tu_stuck_count.get(tu_path, 0) + 1
+
+    apply_tu_filter = getattr(args, "ready", False) or getattr(args, "no_stuck_tu", False)
+
+    def in_stuck_tu(f: str) -> bool:
+        if not apply_tu_filter:
+            return False
+        tu = sym_cache.get(f)
+        return bool(tu and tu_stuck_count.get(tu, 0) >= 2)
+
+    # Dispatch marker check (--ready only): skip funcs touched within last 60 min
+    apply_dispatch_filter = getattr(args, "ready", False)
+    DISPATCH_EXPIRY_SEC = 60 * 60
+
+    def is_dispatched(f: str) -> bool:
+        if not apply_dispatch_filter:
+            return False
+        marker = ROOT / "nonmatchings" / f / ".dispatched"
+        if not marker.exists():
+            return False
+        try:
+            age = time.time() - marker.stat().st_mtime
+        except OSError:
+            return False
+        return age < DISPATCH_EXPIRY_SEC
+
     active_funcs = {f for f, _, _ in list_active_permuters()}
     nm_root = ROOT / "nonmatchings"
 
@@ -1562,6 +1594,10 @@ def cmd_backlog(args: argparse.Namespace) -> None:
             if func in active_funcs:
                 continue
             if is_structural_blocker(func):
+                continue
+            if in_stuck_tu(func):
+                continue
+            if is_dispatched(func):
                 continue
             # Skip if already matched in current build (a leftover nonmatchings/<func>/
             # dir from before commit-match doesn't mean there's still work to do).
@@ -1600,6 +1636,10 @@ def cmd_backlog(args: argparse.Namespace) -> None:
                 if fuzzy >= 100 or fuzzy < args.min_fuzzy:
                     continue
                 if is_structural_blocker(name):
+                    continue
+                if in_stuck_tu(name):
+                    continue
+                if is_dispatched(name):
                     continue
                 if name in active_funcs:
                     continue
@@ -1657,6 +1697,10 @@ def cmd_backlog(args: argparse.Namespace) -> None:
             except SystemExit as e:
                 print(f"  [skip] {func}: {e}")
                 continue
+            # Touch .dispatched so subsequent --ready calls skip this func
+            marker_dir = nm_root / func
+            marker_dir.mkdir(parents=True, exist_ok=True)
+            (marker_dir / ".dispatched").touch()
             print(f"  [fire] {func}")
             _launch_permuter_background(c_file, func, cluster=True)
 
@@ -2771,6 +2815,10 @@ def main() -> None:
                      help="skip the fresh-near-misses section")
     pbk.add_argument("--fire", type=int, default=0, metavar="N",
                      help="re-dispatch top N candidates to the cluster")
+    pbk.add_argument("--ready", action="store_true",
+                     help="filter to candidates ready for immediate dispatch (excludes TUs with 2+ stuck siblings AND funcs dispatched within last 60min)")
+    pbk.add_argument("--no-stuck-tu", action="store_true",
+                     help="exclude candidates in TUs with 2+ logged stuck siblings")
     pbk.set_defaults(handler=cmd_backlog)
 
     pcl = sub.add_parser(
