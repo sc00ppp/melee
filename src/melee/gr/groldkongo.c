@@ -29,6 +29,10 @@ static struct {
     s32 x50;
 }* grOk_804D6A90;
 
+s16 grOk_803E6580[6] = {
+    0x0000, 0x0003, 0x0001, 0x0001, 0x0003, 0x0002,
+};
+
 StageCallbacks grOk_803E658C[4] = {
     { grOldKongo_8020F618, grOldKongo_8020F644, grOldKongo_8020F64C,
       grOldKongo_8020F650, 0 },
@@ -39,6 +43,42 @@ StageCallbacks grOk_803E658C[4] = {
     { grOldKongo_8020F654, grOldKongo_8020F6B4, grOldKongo_8020F6BC,
       grOldKongo_8020F6E0, 0xC0000000 },
 };
+
+char grOk_803E65DC[] = "/GrOk.dat";
+
+static struct {
+    u32 internal_stage_id;
+    StageCallbacks* callbacks;
+    char* data1;
+    void (*OnInit)(void);
+    void (*OnDemoInit)(int);
+    void (*OnLoad)(void);
+    void (*OnStart)(void);
+    bool (*callback4)(void);
+    DynamicsDesc* (*callback5)(enum_t);
+    bool (*callback6)(Vec3*, int, HSD_JObj*);
+    u32 flags2;
+    S16Vec3* x2C;
+    size_t x30;
+    char fmt[0x24];
+} grOk_803E65E8 = {
+    0x1E,
+    grOk_803E658C,
+    grOk_803E65DC,
+    grOldKongo_8020F46C,
+    grOldKongo_8020F468,
+    grOldKongo_8020F4E4,
+    grOldKongo_8020F4E8,
+    grOldKongo_8020F524,
+    grOldKongo_80210780,
+    grOldKongo_80210788,
+    1,
+    (S16Vec3*) grOk_803E6580,
+    2,
+    "%s:%d: couldn t get gobj(id=%d)\n",
+};
+
+char grOk_803E6640[] = "groldkongo.c";
 
 void grOldKongo_8020F468(bool arg) {}
 
@@ -80,8 +120,7 @@ HSD_GObj* grOldKongo_8020F52C(int arg0)
     if (gobj != NULL) {
         Ground_SetupStageCallbacks(gobj, callbacks);
     } else {
-        OSReport("%s:%d: couldn t get gobj(id=%d)\n", "groldkongo.c", 0xD5,
-                 arg0);
+        OSReport(grOk_803E65E8.fmt, grOk_803E6640, 0xD5, arg0);
     }
 
     return gobj;
