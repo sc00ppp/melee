@@ -122,6 +122,11 @@ typedef struct grGb_804D69E0_t {
 } grGb_804D69E0_t;
 grGb_804D69E0_t grGb_804D69E0;
 
+/* static */ const f32 grGb_804DB538 = 0.0f;
+/* static */ const f32 grGb_804DB53C = 1.5707964f;
+/* static */ const f32 grGb_804DB540 = -1.5707964f;
+/* static */ const double grGb_804DB548 = 4503601774854144;
+
 void grGreatBay_801F423C(bool unused)
 {
     return;
@@ -387,12 +392,13 @@ void grGreatBay_801F499C(Ground_GObj* gobj)
         break;
     }
     case 2: {
+        Vec3 pos2;
         HSD_JObjClearFlagsAll(jobj, JOBJ_HIDDEN);
         gp->gv.greatbay.xC6++;
         if (gp->gv.greatbay.xC6 == 60) {
             Ground_801C53EC(0x57E41);
-            lb_8000B1CC(jobj, NULL, &pos);
-            gp->gv.greatbay.xC8 = grLib_801C96F8(0x7531, 0x1E, &pos);
+            lb_8000B1CC(jobj, NULL, &pos2);
+            gp->gv.greatbay.xC8 = grLib_801C96F8(0x7531, 0x1E, &pos2);
         }
         {
             if (gp->gv.greatbay.xC6 == 60 || gp->gv.greatbay.xC6 == 120) {
@@ -919,7 +925,7 @@ s32 grGreatBay_801F62F8(s32 current)
         } else if ((rand = rand - attr->kame_dir_prob[3]) < 0) {
             result = 3;
         } else {
-            HSD_ASSERT(1277, 0);
+            HSD_ASSERT(1277, (rand - attr->kame_dir_prob[3]) * 0);
         }
 
         if (current != result) {
@@ -1025,9 +1031,9 @@ s16 grGb_803E4048[][2] = {
 
 void grGreatBay_801F660C(Ground_GObj* gobj)
 {
-    u32 i;
     HSD_JObj* jobj;
     Vec3 pos;
+    u32 i;
 
     for (i = 0; i < 7; i++) {
         jobj = Ground_801C3FA4(gobj, grGb_803E4048[i][1]);
