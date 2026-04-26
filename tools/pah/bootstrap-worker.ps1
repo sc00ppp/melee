@@ -297,7 +297,7 @@ python3 tools/download_tool.py binutils build-linux/binutils --tag 2.42-2
     Start-Sleep -Seconds 5
     $PingOutput = & wsl.exe -d $Distro -- "$RepoWsl/vendor/decomp-permuter/.venv-linux/bin/python" "$RepoWsl/vendor/decomp-permuter/pah.py" ping 2>&1
     $PingOutput | ForEach-Object { Write-Host $_ }
-    if ($LASTEXITCODE -ne 0 -or -not (($PingOutput -join "`n") -match "[1-9][0-9]* servers online")) {
+    if ($LASTEXITCODE -ne 0 -or -not (($PingOutput -join "`n") -match "[1-9][0-9]* servers? online")) {
         Send-WorkerRuntimeLogs $CheckoutDir
         throw "p@h worker did not stay online after startup."
     }
