@@ -746,19 +746,23 @@ loop_4:
 
 void grFlatzone_802181B4(void)
 {
+    Ground* new_var;
     HSD_GObj* gobj = Ground_801C2BA4(5);
     if (gobj != NULL) {
         Ground* gp = GET_GROUND(gobj);
-        if (gp != NULL) {
+        new_var = gp;
+        if (new_var != NULL) {
+            PAD_STACK(16);
             do {
-                gp->gv.flatzone.xC7 = HSD_Randi(8);
-            } while (gp->gv.flatzone.xC7 == gp->gv.pad_0[4]);
+                new_var->gv.flatzone.xC7 = HSD_Randi(8);
+            } while ((u8) new_var->gv.flatzone.xC7 == (u8) new_var->gv.pad_0[4]);
             gp->gv.pad_0[5] = 0;
-            gp->gv.pad_0[6] = 0;
+            new_var->gv.pad_0[6] = 0;
             gp->gv.flatzone.xCC = 0;
-            gp->gv.flatzone.xC5 =
-                *(grFz_803E7A68 + (gp->gv.pad_0[3] * 10 + gp->gv.pad_0[5]));
-            grAnime_801C8138(gobj, gp->map_id, gp->gv.flatzone.xC5);
+            new_var->gv.flatzone.xC5 = (u8) *(s16*) ((u8*) grFz_803E7A68 +
+                                                    (u8) gp->gv.pad_0[3] * 10 +
+                                                    (u8) gp->gv.pad_0[5] * 2);
+            grAnime_801C8138(gobj, gp->map_id, new_var->gv.flatzone.xC5);
         }
     }
 }
