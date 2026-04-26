@@ -60,6 +60,8 @@ The "mama Claude" sets strategy and triages hard cases; **subagents** (spawned v
 4. **If near-miss (≤15 instr off)**: launch background permuter via `python tools/permute.py diff <func> --auto-permute`. The CLI itself enforces the budget cap (currently 2 concurrent, configurable via `--max-concurrent N`). Report "permuter launched, pid=X". Move on.
 5. **If structurally wrong**: report your best attempt + the diff back to mama Claude. Don't commit.
 
+**Optional escape hatch:** before reporting "stuck", check if your target function has an entry in `decomp-notes.md` — it captures prior diagnoses on near-miss functions and a "Cross-cutting observations" section with common patterns (stack offsets, float literals, OSReport TU data, struct-splits, mwcc aliasing). Only consult if the function's name is in the index — don't load the whole file otherwise.
+
 **Hard-stop rules for subagents:**
 - Never push to origin without explicit user approval.
 - Never edit files outside `src/melee/`, `src/sysdolphin/`, or your specific assigned function (no tool changes, no .gitignore edits, etc).
