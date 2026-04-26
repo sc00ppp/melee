@@ -106,7 +106,24 @@ static StageCallbacks grGr_callbacks[] = {
     },
 };
 
-static s16 grGr_803E7840[128] = { 0 };
+char grGr_803E76C4[0xA] = "/GrGr.dat";
+
+StageData grGr_803E76D0 = {
+    GREENS,
+    grGr_callbacks,
+    grGr_803E76C4,
+    grGreens_Init,
+    grGreens_80213458,
+    grGreens_802134F4,
+    grGreens_802134F8,
+    grGreens_8021351C,
+    grGreens_80216E64,
+    grGreens_80216E6C,
+    0x00000001,
+    NULL,
+    0,
+};
+
 static u8 grGr_8049F9E0[0x20];
 
 static inline int randrange(int min, int max);
@@ -204,6 +221,8 @@ Ground_GObj* grGreens_80213524(int id)
     }
     return gobj;
 }
+
+static s16 grGr_803E7840[128] = { 0 };
 
 void grGreens_8021360C(Ground_GObj* gobj)
 {
