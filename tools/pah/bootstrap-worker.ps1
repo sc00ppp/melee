@@ -174,7 +174,6 @@ try {
         $ScriptDir = Join-Path $CheckoutDir "build-linux\pah-scripts"
         New-Item -ItemType Directory -Force -Path $ScriptDir | Out-Null
         $ScriptPath = Join-Path $ScriptDir "bootstrap-toolchain.sh"
-        $ScriptWsl = ConvertTo-WslPath $ScriptPath
         $QRepo = ConvertTo-BashArg $RepoWsl
 
         Write-LinuxScript $ScriptPath @"
@@ -183,6 +182,7 @@ python3 configure.py --build-dir build-linux --wrapper ./build-linux/wibo
 ninja tools
 "@
 
+        $ScriptWsl = ConvertTo-WslPath $ScriptPath
         & wsl.exe -d $Distro -- bash $ScriptWsl
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to prepare build-linux toolchain."

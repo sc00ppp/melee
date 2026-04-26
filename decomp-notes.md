@@ -1,0 +1,90 @@
+# Decomp Investigation Notes
+
+Living document of partial diagnoses on near-miss functions. Each entry is a
+function we attempted but couldn't close to 100%. The point is to capture
+the *diagnosis* so the next attempt (human, agent, or permuter) starts from
+where we stopped instead of rediscovering.
+
+**Format:** one section per function. Include the **target** (which symbols /
+addresses the original wants), what fix worked partially, and what's blocking
+the last few mismatches.
+
+---
+
+## ftCo_800D72A0 (`src/melee/ft/chara/ftCommon/ftCo_Attack100.c`)
+
+- **Best fuzzy:** 97% (Opus mama, register allocation issue)
+- **Structure:** correct. Function checks if `fp->motion_id` is in either of two ranges defined by `fp->x2D0->{x2C, x30, x28}`. C body produced is semantically right; both `if` blocks identical structure.
+- **Blocker:** mwcc allocates registers differently for the two structurally-identical `if` blocks. Block 1 uses r5/r6/r0; block 2 should use r5/r6/r0 (target) but mwcc picks r4/r3/r0 (ours).
+- **Tried:**
+  - Sharing a `start` local across blocks: worse
+  - `||` over both conditions: worse (89%)
+  - PAD_STACK variants: no effect
+  - Permuter ~95k iterations: no match found
+- **Likely fix:** permuter with a different starting C shape, OR a real mwcc-internal trick (maybe `volatile` on motion_id reload).
+
+## ftCo_CapturePulledHi_Phys (`src/melee/ft/chara/ftCommon/ftCo_Attack100.c`)
+
+- **Best fuzzy:** 78% (Opus mama)
+- **Sibling pattern:** `fn_800DAC78` (line ~1797 in same file) is essentially identical, uses `PAD_STACK(8)` and matches at frame 0x40.
+- **Our function frame:** target is **0x50** (16 bytes more than sibling). With our locals declared in same order as `fn_800DAC78`, the locals end up at the wrong stack offsets.
+- **Blocker:** the extra 0x10 bytes of frame in target. Can't reproduce via PAD_STACK alone (`PAD_STACK(N)` declared in the body either fails to compile or pushes locals to wrong addresses). Adding an unused `Vec3` is DCE'd by mwcc.
+- **Likely fix:** a specific local declaration the original had — maybe a `Vec3 unused` that's actually referenced somewhere in a way mwcc can't remove. Or `FORCE_PAD_STACK_*` (which creates fake .rodata).
+
+## grVenom_802052E0 (`src/melee/gr/grvenom.c`)
+
+- **Best fuzzy:** 99.92% (Opus subagent, no improvement)
+- **NOT a gr/ TU-data-pattern function** — it has no OSReport call.
+- **Tried fix that improved strict (NOT fuzzy):** caching `0.0F` extern in a local: `f32 zero = grVe_804DB740;`. Eliminated symbol-relocation diff for the float literal.
+- **Blocker:** Vec3 stack offset shifted 4 bytes (target sp+0x24, ours sp+0x28). Frame 0x48 in both; extra unused locals get DCE'd. PAD_STACK shifted it the wrong direction.
+- **Likely fix:** permuter — pure stack-offset register-allocation noise.
+
+## fn_80186080 (`src/melee/gm/gm_1832.c`)
+
+- **Best fuzzy:** 99.987% (Opus subagent)
+- **Structure improvement:** the unified `lbl_804735E8` struct should be split into two — `lbl_804735E8` (size 0xA4, fields x40..xE3) and `lbl_8047368C` (size 0x24, fields xE4..x103, dropping the obsolete `pad_104[0x54]`). Updating the 112 field references is mechanical. This fixes 3 strict mismatches but **fuzzy is unchanged** because objdiff already treated those as equivalent.
+- **Remaining blocker (closes the 0.013% fuzzy gap):** inline literals `"SdIntro.dat"`, `"SIS_IntroData"`, `0.0f`, `640.0f`, `480.0f` need to become named static globals at exact addresses `0x803D945C`, `0x803D9468`, `0x804DA540`, `0x804DA570`, `0x804DA574`. Plus intermediate fillers `lbl_803D9420` (size 0x9 string), `lbl_803D942C` (size 0x9 string), `lbl_803D9438` (size 0x24, content unknown).
+- **What's missing:** the contents of `lbl_803D9438` aren't in `config/GALE01/symbols.txt`. Reverse-engineering this requires inspecting the original game's data section directly (e.g., disassembling `.data` from `orig/GALE01/sys/main.dol` at the right offsets).
+
+## grKinokoRoute_80208564 (`src/melee/gr/grkinokoroute.c`)
+
+- **Best fuzzy:** 99.97% (Opus subagent, eliminated 5 of 8 strict mismatches)
+- **Float externs:** declare `extern f32 grNKr_804DB854; extern f32 grNKr_804DB878;` and replace inline `0.0F`/`7.0F` literals with these. Fixes 5 of the 8 mismatches.
+- **Typed rodata symbol:** `static const grNKr_DepthArr grNKr_803B82F4 = {{1,...,51}};` (typedef'd struct), with local struct copy via cast. Eliminates the relocation diff for the depth array.
+- **Blocker:** 3 remaining stack-offset shifts (4 bytes off — target sp+0x10, ours sp+0xc): `addi r6, r1, 0x4` should be `0x8`, `addi r28, r1, 0xc` should be `0x10`, plus a related `subi`. The depths-related local needs to start at `r1+0x10` instead of `r1+0xc`. mwcc DSE eats unused locals so padding doesn't help.
+- **Likely fix:** permuter — this is stack-allocation noise.
+
+## grOldPupupu_802108B4 (`src/melee/gr/groldpupupu.c`)
+
+- **Best fuzzy:** 92.65% (Haiku subagent attempted, reverted)
+- **NOT a clean gr/ pattern instance** — strings need to be at frame-relative offsets `r31+0xf4` and `r31+0x118` (very different layout from other gr/ functions). Standard global symbol declarations produce addresses at `r31+0x0` or `r31+0x24`.
+- **Blocker:** no `StageData` global to wrap (vs other gr/ files that have one to extend). Layout requires understanding how the linker places strings in `groldpupupu.o` specifically.
+- **Likely fix:** non-trivial reverse-engineering of the data section.
+
+## grCorneria_801DD534 (`src/melee/gr/grcorneria.c`)
+
+- **Best fuzzy:** 99.95% (Haiku subagent attempted, reverted x2)
+- **Status:** Haiku failed twice to improve from baseline 99.78%. gr/ pattern partly applied but stack frame size + 2 data offsets remain wrong.
+- **Likely path:** retry with Opus and the pattern from `940801c05` / `842c69cbb` references; structurally similar to the closed gr/ cases.
+
+## it_8027B288 (`src/melee/it/it_2725.c`)
+
+- **Best fuzzy:** 99.93% (Sonnet subagent, escalated)
+- **Blocker:** mwcc `-O4,p` merges two `union Struct2070` stack slots (`spC` and `sp14`) because it can prove `sp14 == spC`. Target keeps them separate, ours alias them. 3 strict mismatches all stack-offset related.
+- **Cross-cutting:** the same issue affects `ft_800895E0` in `src/melee/ft/ft_0892.c` (identical 2-mismatch subset).
+- **Likely fix:** permuter with a source shape mwcc can't alias-optimize, OR an `asm volatile` inline hint that breaks aliasing.
+
+## it_802775F0 (`src/melee/it/it_2725.c`)
+
+- **Best fuzzy:** 99.97% (mama tried, didn't push)
+- **Blocker:** float literal `@293@sda21` should be `it_804DC73C@sda21` — needs a named float global with an explicit declaration so mwcc emits it as a separate symbol rather than a placeholder. Multiple float refs at related addresses.
+- **Likely fix:** declare the floats as named externs (similar to grVenom/grKinokoRoute pattern), wire the C to use those.
+
+## Cross-cutting observations (use these as priors)
+
+- **Stack offset mismatches** (4-16 bytes off): mwcc DSE removes unused locals, so naive padding doesn't help. PAD_STACK has subtle placement effects. Almost always permuter territory.
+- **Float literal `@NNN@sda21` placeholders:** the target wants a named global. Declare `extern f32 <name>;` near the function, or define a `static const f32 <name> = <value>;` at the right place in the file.
+- **Float `0.0F` / `1.0F` etc.:** sometimes these need to be assigned to a local (`f32 zero = some_extern;`) rather than inlined, to match the compiler's caching of the SDA pool offset.
+- **OSReport literals:** all `gr*.c` files where the function calls OSReport need the format string + filename inlined into the TU's data section. See the closed gr/ examples (`940801c05`, `842c69cbb`, `e68a70432`, `3105e21c5`, `d91b9cbed`).
+- **Struct-split:** sometimes a single `lbl_XXXX` struct in a header should be two adjacent structs (e.g. fn_80186080's `lbl_804735E8` → `lbl_804735E8` + `lbl_8047368C`). Look for `pad_NNN` fields that mark a struct boundary the original had.
+- **Aliasing optimization (`-O4,p`):** mwcc merges stack slots it can prove are aliased. If the target keeps them separate, the C needs a shape that defeats aliasing analysis (often via cast or volatile).
