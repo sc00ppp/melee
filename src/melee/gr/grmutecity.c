@@ -60,6 +60,11 @@ extern grMc_TrackInitData grMc_803E3B7C[];
 
 static s32 grMc_8049F440[30];
 
+s16 grMc_803E30B0[10] = {
+    0x0006, 0x001D, 0x0006, 0x0007, 0x001D,
+    0x0008, 0x0008, 0x001D, 0x0009, 0x0000,
+};
+
 static StageCallbacks grMc_803E30C4[39] = {
     {
         NULL,
