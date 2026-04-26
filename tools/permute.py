@@ -596,9 +596,12 @@ def cmd_diff(args: argparse.Namespace) -> None:
     print(f"target:   {rel_target.as_posix()}")
     print(f"base:     {rel_base.as_posix()}")
 
-    # Ensure base built (touches user's edits)
-    print("[diff] building base…")
-    rc = wsl(f"ninja {rel_base.as_posix()}").returncode
+    # Build the .o AND refresh report.json. report.json's
+    # fuzzy_match_percent is the project's official metric; if we only
+    # rebuild the .o, fuzzy stays stale relative to the new .o and a
+    # real 100% match looks like a near-miss. Cheap (~3s) and worth it.
+    print("[diff] building base + report.json…")
+    rc = wsl(f"ninja {rel_base.as_posix()} build-linux/GALE01/report.json").returncode
     if rc != 0:
         sys.exit(f"build failed (exit {rc})")
 
@@ -901,10 +904,12 @@ def cmd_commit_match(args: argparse.Namespace) -> None:
     func = args.func
     c_file = find_c_file(func)
 
-    # 1) Build the .o
+    # 1) Build the .o AND refresh report.json. We gate on
+    # fuzzy_match_percent below; if it's stale, a true match looks like
+    # a near-miss and we'd refuse to commit.
     rel_base = Path("build-linux") / "GALE01" / "src" / rel(c_file).relative_to("src").with_suffix(".o")
     rel_target = Path("build-linux") / "GALE01" / "obj" / rel(c_file).relative_to("src").with_suffix(".o")
-    rc = wsl(f"ninja {rel_base.as_posix()}").returncode
+    rc = wsl(f"ninja {rel_base.as_posix()} build-linux/GALE01/report.json").returncode
     if rc != 0:
         sys.exit(f"build failed; refusing to commit (exit {rc})")
 
@@ -1179,6 +1184,108 @@ def cmd_harvest(args: argparse.Namespace) -> None:
 
 
 _NOTES_PATH = ROOT / "decomp-notes.md"
+
+
+def _current_fuzzy_pct(func: str) -> Optional[float]:
+    """Fetch current fuzzy_match_percent for func from report.json, or None."""
+    import json
+    for report_path in (BUILD_LINUX / "GALE01" / "report.json", ROOT / "build" / "GALE01" / "report.json"):
+        if not report_path.exists():
+            continue
+        try:
+            rep = json.loads(report_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        for u in rep.get("units", []):
+            for fn in (u.get("functions") or []):
+                if fn.get("name") == func:
+                    return fn.get("fuzzy_match_percent")
+    return None
+
+
+def cmd_log_stuck(args: argparse.Namespace) -> None:
+    """Append a structured diagnostic entry to decomp-notes.md.
+
+    Subagents must call this before reporting "stuck" so the diagnosis
+    isn't lost. Auto-indexed by the embedding similarity lookup since we
+    embed function ASM, not note text — future subagents working on
+    similar functions will see this entry via `permute.py notes <other>`.
+
+    The entry is inserted just before "## Cross-cutting observations".
+    Refuses if a direct entry for `func` already exists unless --force.
+    """
+    func = args.func
+    if not args.tags:
+        sys.exit("--tags is required (comma-separated, e.g. --tags=stack-offset,float-literal)")
+    tags = [t.strip() for t in args.tags.split(",") if t.strip()]
+
+    if args.from_file:
+        body_path = Path(args.from_file)
+        if not body_path.is_absolute():
+            body_path = ROOT / body_path
+        if not body_path.exists():
+            sys.exit(f"--from-file {body_path} does not exist")
+        body_text = body_path.read_text(encoding="utf-8")
+    else:
+        parts: list[str] = []
+        if args.diagnosis:
+            parts.append(f"- **Diagnosis:** {args.diagnosis}")
+        if args.tried:
+            parts.append(f"- **Tried:** {args.tried}")
+        if args.likely_fix:
+            parts.append(f"- **Likely fix:** {args.likely_fix}")
+        if not parts:
+            sys.exit("provide --diagnosis (and ideally --tried/--likely-fix), or pass --from-file")
+        body_text = "\n".join(parts)
+
+    try:
+        c_file = find_c_file(func)
+        c_rel = rel(c_file).as_posix()
+    except SystemExit:
+        c_rel = "<unknown source>"
+
+    fuzzy = _current_fuzzy_pct(func)
+    fuzzy_str = f"{fuzzy:g}%" if fuzzy is not None else "(unknown)"
+
+    headline = " + ".join(tags[:2]) if tags else "blocker"
+    entry_lines = [
+        f"## {func} (`{c_rel}`) — {headline}",
+        "",
+        f"- **Tags:** {', '.join(f'`{t}`' for t in tags)}",
+        f"- **Best fuzzy:** {fuzzy_str}",
+    ]
+    body_text = body_text.strip("\n")
+    entry_lines.append(body_text)
+    entry_lines.append("")
+
+    new_entry = "\n".join(entry_lines) + "\n"
+
+    if not _NOTES_PATH.exists():
+        sys.exit(f"{_NOTES_PATH} does not exist")
+    text = _NOTES_PATH.read_text(encoding="utf-8")
+
+    existing = _parse_notes()
+    if func in existing and not args.force:
+        sys.exit(f"entry for {func} already exists; pass --force to replace, or edit decomp-notes.md manually")
+
+    marker = "## Cross-cutting observations"
+    if args.force and func in existing:
+        pattern = re.compile(r"^## " + re.escape(func) + r"\b.*?(?=^## )", re.MULTILINE | re.DOTALL)
+        text = pattern.sub("", text, count=1)
+
+    idx = text.find(marker)
+    if idx == -1:
+        new_text = text.rstrip() + "\n\n" + new_entry
+    else:
+        before = text[:idx].rstrip()
+        after = text[idx:]
+        new_text = before + "\n\n" + new_entry + "\n" + after
+
+    _NOTES_PATH.write_text(new_text, encoding="utf-8")
+    print(f"[log-stuck] appended entry for {func} to decomp-notes.md")
+    print(f"  tags: {', '.join(tags)}")
+    print(f"  fuzzy: {fuzzy_str}")
+    print(f"  source: {c_rel}")
 
 
 def _parse_notes() -> dict[str, dict]:
@@ -1630,6 +1737,25 @@ def main() -> None:
     pn.add_argument("func", nargs="?", help="function name (omit to list available tags)")
     pn.add_argument("--blocker", help="filter to entries with this tag (e.g. stack-offset, regalloc, mwcc-aliasing)")
     pn.set_defaults(handler=cmd_notes)
+
+    pls = sub.add_parser(
+        "log-stuck",
+        help="append a structured diagnosis to decomp-notes.md (REQUIRED before reporting stuck)",
+        description=(
+            "Subagents must call this before reporting 'stuck' so the diagnosis isn't lost.\n"
+            "Auto-indexed by the embedding similarity lookup since we embed function ASM,\n"
+            "not note text. Future subagents on similar functions will see the entry."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    pls.add_argument("func")
+    pls.add_argument("--tags", required=True, help="comma-separated, e.g. stack-offset,float-literal")
+    pls.add_argument("--diagnosis", help="what's wrong (one paragraph)")
+    pls.add_argument("--tried", help="what was tried that didn't work")
+    pls.add_argument("--likely-fix", dest="likely_fix", help="what might unstick it later")
+    pls.add_argument("--from-file", dest="from_file", help="read full markdown body from this file (overrides --diagnosis/--tried/--likely-fix)")
+    pls.add_argument("--force", action="store_true", help="replace existing entry for this function")
+    pls.set_defaults(handler=cmd_log_stuck)
 
     ppk = sub.add_parser("picker", help="list undecompiled functions sorted by difficulty")
     ppk.add_argument("--limit", type=int, default=30, help="max results (default 30)")

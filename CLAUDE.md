@@ -61,7 +61,9 @@ The "mama Claude" sets strategy and triages hard cases; **subagents** (spawned v
    - `python tools/permute.py diff <func> --auto-permute --cluster` — dispatches to the local p@h cluster, uses near-zero local CPU, doesn't count against the 2-concurrent local cap.
    - Without `--cluster` it runs locally at `-j 4` and counts against the cap. Use the local form only if you know the cluster controller isn't running.
    - Report "permuter launched [cluster], pid=X" and move on. Do NOT keep iterating with your own tokens once you've handed off — that's the whole point of the dispatch.
-5. **If structurally wrong**: report your best attempt + the diff back to mama Claude. Don't commit.
+5. **If stuck (structural blocker, beyond 2-attempt scope)**: BEFORE reporting back, you MUST run `python tools/permute.py log-stuck <func> --tags=tag1,tag2 --diagnosis="…" --tried="…" --likely-fix="…"` to capture the diagnosis. This appends a structured entry to `decomp-notes.md` so future subagents working on similar functions (same embedding cluster) see it. Skipping this step throws away the work you just did. Common tags: `stack-offset`, `frame-size`, `regalloc`, `float-literal`, `cross-tu-globals`, `tu-data-osreport`, `tu-wide-data`, `data-symbols-missing`, `struct-split`, `paired-siblings`, `mwcc-aliasing`, `permuter-false-positive`, `rodata-typing`. Run `python tools/permute.py notes` to see the live tag inventory. Then report back.
+
+6. **Permuter false-positive class**: if the function's diff is dominated by `@ha/@l` reloc-symbol mismatches (BSS-anchor: `bss.0+0xN` vs `lbl_X+0`; sdata2 float: `@N@sda21` vs named global; data anchor: `.data.0+0xN` vs `lbl_X`), DO NOT dispatch to the permuter — its scorer treats those as equivalent (post-link bytes match) but `report.json fuzzy` does not. Tag as `permuter-false-positive` + the layout class and `log-stuck` with the diagnosis instead.
 
 **Optional escape hatch:** before reporting "stuck", run `python tools/permute.py notes <func>`. Returns a direct entry if your target has prior diagnostic notes, plus entries for embedding-similar functions (likely same blocker pattern). Or `notes --blocker <tag>` to filter by category (`stack-offset`, `regalloc`, `mwcc-aliasing`, `tu-data-osreport`, `cross-tu-globals`, `paired-siblings`, etc — run `notes` with no args to see all tags). The tool only surfaces relevant entries; don't read the raw `decomp-notes.md`.
 
@@ -70,6 +72,8 @@ The "mama Claude" sets strategy and triages hard cases; **subagents** (spawned v
 - Never edit files outside `src/melee/`, `src/sysdolphin/`, or your specific assigned function (no tool changes, no .gitignore edits, etc).
 - Never kill a permuter you didn't launch.
 - If `git status --short` shows unexpected changes you don't recognize, **stop and report**.
+- **Never run destructive working-tree ops.** This means NO `git stash` (push or pop), `git restore`, `git checkout -- <file>`, `git checkout .`, `git reset --hard`, `git clean -f`, `rm` on tracked files. The working tree is shared with mama Claude and other subagents — those commands clobber other agents' uncommitted work. If your edit broke the build, find what your edit changed and revert it surgically with the Edit tool, not with git. If `git status` looks unfamiliar (other agents' work), don't touch it — leave it alone and proceed within your assigned function only.
+- **`commit-match` only commits the `.c` file by design.** If your match also requires a `.h` / `.static.h` change, REPORT that explicitly (file path + 1-line summary of the change). Mama Claude will land it in a follow-up commit. Do NOT raw-commit the header yourself.
 
 **CPU budget rules (current host: Ryzen 5 5600X, 6c/12t):**
 - Max 2 concurrent **local** permuters at `-j 4` (uses 8 of 12 logical cores). Cluster permuters do NOT count — use `--cluster` to bypass the cap when you have permuter-territory work.
