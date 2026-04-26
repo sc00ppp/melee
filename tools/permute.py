@@ -1290,6 +1290,82 @@ def cmd_notes(args: argparse.Namespace) -> None:
         print(f"no notes for {func} or any embedding-similar function")
 
 
+def cmd_outputs(args: argparse.Namespace) -> None:
+    """Show per-function permuter zero-score outputs with their diffs vs base.c.
+
+    Complementary to `harvest` (which gives a project-wide status). Use this
+    when `harvest` flagged a HIT 100% function and you need to inspect the
+    candidate ports to decide which one to translate to src/.
+
+    Permuter saves `nonmatchings/<func>/output-0-N/` whenever a mutation
+    scores 0 by ITS metric. Permuter's scorer is looser than `report.json`'s
+    fuzzy_match — many "score 0" outputs are false positives that don't
+    yield 100% fuzzy when ported (preprocessed-source mutation ≠ macro-
+    expanded original). This command lets you eyeball the diff before
+    spending time on the port.
+    """
+    func = args.func
+    nm_dir = ROOT / "nonmatchings" / func
+    if not nm_dir.is_dir():
+        sys.exit(f"no nonmatchings dir for {func} — has permuter ever run on it?")
+
+    base_c = nm_dir / "base.c"
+    if not base_c.exists():
+        sys.exit(f"missing {base_c}")
+
+    outputs = sorted(p for p in nm_dir.iterdir() if p.is_dir() and p.name.startswith("output-0-"))
+    if not outputs:
+        print(f"no zero-score outputs in {rel(nm_dir).as_posix()}")
+        # Show next-best
+        all_outs = sorted(p for p in nm_dir.iterdir() if p.is_dir() and p.name.startswith("output-"))
+        if all_outs:
+            print(f"\n# Next-best outputs (non-zero scores):")
+            for p in all_outs[:5]:
+                score_file = p / "score.txt"
+                score = score_file.read_text().strip() if score_file.exists() else "?"
+                print(f"  {p.name}  score={score}")
+        return
+
+    print(f"# {len(outputs)} zero-score output(s) for {func}\n")
+
+    import difflib
+
+    base_text = base_c.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+    for i, out_dir in enumerate(outputs[: args.limit]):
+        src = out_dir / "source.c"
+        if not src.exists():
+            continue
+        cand_text = src.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+
+        diff = list(difflib.unified_diff(
+            base_text, cand_text,
+            fromfile=f"base.c",
+            tofile=f"{out_dir.name}/source.c",
+            n=2,
+            lineterm="",
+        ))
+        # Trim huge diffs
+        if len(diff) > 60:
+            diff = diff[:60] + [f"  (... {len(diff) - 60} more diff lines)"]
+
+        print(f"## {out_dir.name}")
+        if not diff:
+            print("  (no diff vs base — output is identical to base.c?)")
+        else:
+            for line in diff:
+                print(line.rstrip())
+        print()
+
+    if len(outputs) > args.limit:
+        print(f"# (showing first {args.limit} of {len(outputs)} outputs; pass --limit N for more)\n")
+
+    print(f"# Next steps:")
+    print(f"#   - Pick a candidate whose diff is minimal + idiomatic")
+    print(f"#   - Manually port the change into src/.../<file>.c (note: outputs are PREPROCESSED — macros are expanded)")
+    print(f"#   - python tools/permute.py commit-match {func} -m '...'")
+    print(f"#   - If commit-match refuses, the permuter score-0 was a false positive (its metric ≠ report.json fuzzy)")
+
+
 def cmd_picker(args: argparse.Namespace) -> None:
     """List undecompiled or in-progress functions sorted by difficulty estimate.
 
@@ -1544,6 +1620,11 @@ def main() -> None:
     ph.add_argument("--show-empty", action="store_true",
                     help="also list nonmatchings/ dirs with no outputs yet")
     ph.set_defaults(handler=cmd_harvest)
+
+    po = sub.add_parser("outputs", help="show permuter zero-score output diffs for a function (port candidate review)")
+    po.add_argument("func")
+    po.add_argument("--limit", type=int, default=5, help="max outputs to show (default 5)")
+    po.set_defaults(handler=cmd_outputs)
 
     pn = sub.add_parser("notes", help="look up decomp-notes.md entries for a function or filter by blocker tag")
     pn.add_argument("func", nargs="?", help="function name (omit to list available tags)")
