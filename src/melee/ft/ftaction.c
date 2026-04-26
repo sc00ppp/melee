@@ -1282,17 +1282,17 @@ void ftAction_80073108(Fighter_GObj* gobj, CommandInfo* cmd)
 void ftAction_80073118(Fighter_GObj* gobj, CommandInfo* cmd)
 {
     u8 idx;
-    s32 timer;
+    s32 angle;
+    f32 timer;
     f32 x;
     f32 y;
     f32 mag;
-    f32 decay_amt;
-    f32 angle;
+    f32 decay;
 
     idx = cmd->u->wind_fx_0.bone;
     NEXT_CMD(cmd);
 
-    timer = cmd->u->wind_fx_1.timer;
+    timer = cmd->u->wind_fx_1.timer * (1.0f / 256.0f);
     x = cmd->u->wind_fx_1.x * (1.0f / 256.0f);
     NEXT_CMD(cmd);
 
@@ -1300,11 +1300,11 @@ void ftAction_80073118(Fighter_GObj* gobj, CommandInfo* cmd)
     mag = cmd->u->wind_fx_2.mag * (1.0f / 256.0f);
     NEXT_CMD(cmd);
 
-    decay_amt = cmd->u->wind_fx_3.decay * (1.0f / 256.0f);
-    angle = cmd->u->wind_fx_3.angle * (1.0f / 256.0f);
+    decay = cmd->u->wind_fx_3.decay * (1.0f / 256.0f);
+    angle = cmd->u->wind_fx_3.angle;
     NEXT_CMD(cmd);
 
-    ftCo_8009E714(gobj, idx, timer, x, y, mag, decay_amt, angle);
+    ftCo_8009E714(gobj, idx, angle, timer, x, y, mag, decay);
 }
 
 void ftAction_8007320C(Fighter_GObj* gobj, CommandInfo* cmd)
