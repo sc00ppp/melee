@@ -4748,21 +4748,20 @@ extern struct {
 
 void gm_801963B4_OnEnter(void* arg0)
 {
-    const char* filename;
+    u8* data = lbl_803D9F80;
     lbAudioAx_80026F2C(0x12);
     lbAudioAx_8002702C(2, 8);
     lbAudioAx_80027168();
     lbAudioAx_80027648();
-    lbl_804D6640 = lbArchive_80016DBC("GmTou1p", &lbl_804D664C,
-                                      "ScGamTour_scene_data", 0);
-    lbl_804D6644 = lbArchive_80016DBC("GmTou2p", &lbl_804D6650,
-                                      "ScGamTour_scene_data", 0);
-    lbl_804D6648 = lbArchive_LoadArchive("MnExtAll");
-    filename = "TmBox.dat";
+    lbl_804D6640 = lbArchive_80016DBC(lbl_804D4180, &lbl_804D664C,
+                                      (char*)(data + 0xC0), 0);
+    lbl_804D6644 = lbArchive_80016DBC(lbl_804D4188, &lbl_804D6650,
+                                      (char*)(data + 0xC0), 0);
+    lbl_804D6648 = lbArchive_LoadArchive((char*)(data + 0xD8));
     lbl_804D6638 = lbArchive_80016DBC(
-        filename, &lbl_804771B8.x0, "tournament_box2_array", &lbl_804771B8.x4,
-        "tournament_box3_array", &lbl_804771B8.x8, "tournament_box4_array", 0);
-    HSD_SisLib_803A62A0(0, fn_8018F5F0(), "SIS_TournamentData");
+        (char*)(data + 0xE4), &lbl_804771B8.x0, (char*)(data + 0xF0), &lbl_804771B8.x4,
+        (char*)(data + 0x108), &lbl_804771B8.x8, (char*)(data + 0x120), 0);
+    HSD_SisLib_803A62A0(0, fn_8018F5F0(), (char*)(data + 0x138));
     fn_801935B8();
     lbAudioAx_800237A8(0x7539, 0x7F, 0x40);
     lbAudioAx_80023F28(gmMainLib_8015ECB0());
