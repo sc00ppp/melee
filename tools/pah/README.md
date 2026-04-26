@@ -188,6 +188,9 @@ The kit server accepts failure-log uploads. If a worker bootstrap fails, check:
 build-linux\pah-worker-kit\uploads\
 ```
 
+For Windows workers, failed post-start health checks also upload
+`pah-worker-wsl-root-*.out.log` and `pah-worker-wsl-root-*.err.log`.
+
 If you want the worker to fetch bootstrap scripts from GitHub instead of the
 LAN server, pass:
 

@@ -90,6 +90,10 @@ echo `$! > $QPidFile
 sleep 3
 cat $QOutLog 2>/dev/null || true
 cat $QErrLog 2>/dev/null || true
+if ! kill -0 `$(cat $QPidFile) 2>/dev/null; then
+  echo "Worker exited during startup"
+  exit 1
+fi
 echo "Worker pid: `$(cat $QPidFile)"
 "@
 

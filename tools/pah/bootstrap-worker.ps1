@@ -85,6 +85,13 @@ function Send-WorkerLog {
     }
 }
 
+function Send-WorkerRuntimeLogs {
+    param([string] $Root)
+
+    Send-WorkerLog (Join-Path $Root "build-linux\pah-worker-wsl-root.out.log") "pah-worker-wsl-root-$env:COMPUTERNAME.out.log"
+    Send-WorkerLog (Join-Path $Root "build-linux\pah-worker-wsl-root.err.log") "pah-worker-wsl-root-$env:COMPUTERNAME.err.log"
+}
+
 trap {
     $ErrorPath = Join-Path $env:TEMP "pah-bootstrap-error-$PID.txt"
     $_ | Format-List * -Force | Out-String | Set-Content -LiteralPath $ErrorPath
@@ -261,12 +268,19 @@ python3 tools/download_tool.py binutils build-linux/binutils --tag 2.42-2
     if (-not $NoStart) {
         & .\tools\pah\start-wsl-worker.ps1 -Distro $Distro -Cores $WorkerCores -Memory $WorkerMemory
         if ($LASTEXITCODE -ne 0) {
+            Send-WorkerRuntimeLogs $CheckoutDir
             throw "Failed to start WSL p@h worker."
         }
     }
 
     $RepoWsl = ConvertTo-WslPath $CheckoutDir
-    & wsl.exe -d $Distro -- "$RepoWsl/vendor/decomp-permuter/.venv-linux/bin/python" "$RepoWsl/vendor/decomp-permuter/pah.py" ping
+    Start-Sleep -Seconds 5
+    $PingOutput = & wsl.exe -d $Distro -- "$RepoWsl/vendor/decomp-permuter/.venv-linux/bin/python" "$RepoWsl/vendor/decomp-permuter/pah.py" ping 2>&1
+    $PingOutput | ForEach-Object { Write-Host $_ }
+    if ($LASTEXITCODE -ne 0 -or -not (($PingOutput -join "`n") -match "[1-9][0-9]* servers online")) {
+        Send-WorkerRuntimeLogs $CheckoutDir
+        throw "p@h worker did not stay online after startup."
+    }
 
     Write-Host "p@h worker bootstrap complete."
 } finally {
