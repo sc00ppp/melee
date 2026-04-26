@@ -1028,21 +1028,13 @@ long gm_80162A4C(s32 amount)
 
 struct gmm_x1868_1A8_t* gm_80162A98(s32 arg0)
 {
-    struct gmm_x1868_1A8_t* temp_r3;
-    u32 var_r31;
-    s32* temp_r3_2 = gmMainLib_GetKOTotal();
+    u32* ptr = (u32*) gmMainLib_GetKOTotal();
 
-    *temp_r3_2 = MAX(*temp_r3_2 + arg0, -1U);
+    *ptr = ((*ptr + arg0) > -1) ? -1 : (*ptr + arg0);
 
-    var_r31 = MAX((u32) (arg0 + gmMainLib_8015EDBC()->xC), -1U);
+    gmMainLib_8015EDBC()->xC = ((u32) (arg0 + gmMainLib_8015EDBC()->xC) > -1U) ? -1 : (arg0 + gmMainLib_8015EDBC()->xC);
 
-    gmMainLib_8015EDBC()->xC = var_r31;
-
-    var_r31 = MAX((u32) (arg0 + gmMainLib_8015EDC8()->x0), -1U);
-
-    temp_r3 = gmMainLib_8015EDC8();
-    temp_r3->x0 = var_r31;
-    return temp_r3;
+    gmMainLib_8015EDC8()->x0 = ((u32) (arg0 + gmMainLib_8015EDC8()->x0) > -1U) ? -1 : (arg0 + gmMainLib_8015EDC8()->x0);
 }
 
 void gm_80162B4C(s32 amount)
