@@ -700,8 +700,10 @@ void grInishie1_801FBAA0(HSD_GObj* gobj, s32 index)
 void grInishie1_801FBC4C(HSD_GObj* gobj, u32 index)
 {
     Ground* gp = GET_GROUND(gobj);
-    DOBJ_CLEAR_LOOP(gp->gv.inishie1.blocks[index].jobj2);
-    Ground_801C4A08(gp->gv.inishie1.blocks[index].hatena_gobj);
+    Ground* new_var;
+    new_var = gp;
+    DOBJ_CLEAR_LOOP(new_var->gv.inishie1.blocks[index].jobj2);
+    Ground_801C4A08(new_var->gv.inishie1.blocks[index].hatena_gobj);
     gp->gv.inishie1.blocks[index].hatena_gobj = NULL;
 }
 
