@@ -158,7 +158,7 @@ address when serving the worker kit:
 `serve-worker-kit.ps1` prints a PowerShell one-liner for the laptop. Run that
 one-liner on the Windows worker laptop. It will:
 
-- fetch `bootstrap-worker.ps1` from GitHub
+- fetch `bootstrap-worker.ps1` from this controller PC over LAN
 - fetch the private `pah.conf` kit from this controller PC over LAN
 - try to install missing Git/WSL/Docker prerequisites when run with
   `-InstallPrereqs`
@@ -178,9 +178,16 @@ Use `-InstallWslPackages` on the laptop bootstrap if Ubuntu still needs
 `python3-venv`, `ninja`, or `gcc`.
 
 The same server also prints a Linux one-liner. On a Linux worker, that command
-fetches `bootstrap-worker-linux.sh` from GitHub, downloads the private LAN kit,
+fetches `bootstrap-worker-linux.sh` from this controller PC over LAN, downloads the private LAN kit,
 optionally installs packages, builds the same Docker worker image, and starts
 `pah.py run-server` directly against the host Docker daemon.
+
+If you want the worker to fetch bootstrap scripts from GitHub instead of the
+LAN server, pass:
+
+```powershell
+.\tools\pah\serve-worker-kit.ps1 -BootstrapBaseUrl "https://raw.githubusercontent.com/davidfeira/meleeDecomp/master" -ServerAddress "192.168.x.x:12321"
+```
 
 ## Notes
 

@@ -1,7 +1,7 @@
 param(
     [int] $Port = 8123,
     [string] $KitDir = "build-linux\pah-worker-kit",
-    [string] $BootstrapBaseUrl = "https://raw.githubusercontent.com/davidfeira/meleeDecomp/master",
+    [string] $BootstrapBaseUrl = "",
     [string] $ServerAddress = ""
 )
 
@@ -51,7 +51,8 @@ if ($ServerAddress) {
 Write-Host ""
 Write-Host "Run one of these on a Windows worker laptop in PowerShell:"
 foreach ($Address in $Addresses) {
-    $BootstrapUrl = "$BootstrapBaseUrl/tools/pah/bootstrap-worker.ps1"
+    $BaseUrl = if ($BootstrapBaseUrl) { $BootstrapBaseUrl } else { "http://${Address}:${Port}" }
+    $BootstrapUrl = "$BaseUrl/bootstrap-worker.ps1"
     $KitUrl = "http://${Address}:${Port}/pah-worker-kit.zip"
     Write-Host ""
     Write-Host "powershell -ExecutionPolicy Bypass -NoProfile -Command `"irm $BootstrapUrl -OutFile `$env:TEMP\pah-bootstrap.ps1; & `$env:TEMP\pah-bootstrap.ps1 -KitUrl $KitUrl -Cores 0 -Memory 0 -InstallPrereqs -InstallWslPackages`""
@@ -60,7 +61,8 @@ foreach ($Address in $Addresses) {
 Write-Host ""
 Write-Host "Run one of these on a Linux worker shell:"
 foreach ($Address in $Addresses) {
-    $BootstrapUrl = "$BootstrapBaseUrl/tools/pah/bootstrap-worker-linux.sh"
+    $BaseUrl = if ($BootstrapBaseUrl) { $BootstrapBaseUrl } else { "http://${Address}:${Port}" }
+    $BootstrapUrl = "$BaseUrl/tools/pah/bootstrap-worker-linux.sh"
     $KitUrl = "http://${Address}:${Port}/pah-worker-kit.zip"
     Write-Host ""
     Write-Host "bash -c `"`$(curl -fsSL $BootstrapUrl)`" -- --kit-url $KitUrl --cores 0 --memory 0 --install-packages"
