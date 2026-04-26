@@ -1049,6 +1049,72 @@ def cmd_commit_match(args: argparse.Namespace) -> None:
     sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     print(f"\n[commit-match] OK: {sha} for {func}")
 
+    if getattr(args, "with_header", False):
+        _commit_header_followup(func, sha)
+
+
+def _commit_header_followup(func: str, parent_sha: str) -> None:
+    """After a successful commit-match, scan for modified .h/.static.h files
+    that mention `func` and commit them as a follow-up. Verifies the build
+    still passes before committing; rolls back staging if not.
+    """
+    proc = subprocess.run(["git", "status", "--short"], cwd=ROOT, capture_output=True, text=True)
+    if proc.returncode != 0:
+        print("[with-header] git status failed; skipping follow-up")
+        return
+    candidates: list[str] = []
+    for line in proc.stdout.splitlines():
+        if not line or len(line) < 4:
+            continue
+        status = line[:2]
+        path = line[3:].strip().strip('"')
+        if path.endswith(".h") and (status[0] == "M" or status[1] == "M"):
+            candidates.append(path)
+
+    if not candidates:
+        return
+
+    matching: list[str] = []
+    for path in candidates:
+        diff = subprocess.run(
+            ["git", "diff", "--unified=0", "--", path],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        if diff.returncode == 0 and re.search(rf"\b{re.escape(func)}\b", diff.stdout):
+            matching.append(path)
+
+    if not matching:
+        return
+
+    print(f"\n[with-header] staging {len(matching)} header(s) referencing {func}: {matching}")
+    add = subprocess.run(["git", "add", "--"] + matching, cwd=ROOT)
+    if add.returncode != 0:
+        print("[with-header] git add failed; aborting follow-up")
+        return
+
+    # Verify build still passes after staging (the .c changes are committed,
+    # so the .h must remain compatible). If `check` regresses, unstage and bail.
+    print("[with-header] verifying build still passes...")
+    check = wsl_ninja(capture=False).returncode
+    if check != 0:
+        print("[with-header] BUILD FAILED with header staged; unstaging and aborting follow-up")
+        subprocess.run(["git", "reset", "HEAD", "--"] + matching, cwd=ROOT)
+        return
+
+    msg = f"{func}: header follow-up to {parent_sha}"
+    commit = subprocess.run(
+        ["git", "commit", "-m", msg],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if commit.returncode != 0:
+        print(f"[with-header] git commit failed: {commit.stderr.strip()}")
+        return
+    sha = subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"],
+        cwd=ROOT, capture_output=True, text=True,
+    ).stdout.strip()
+    print(f"[with-header] header follow-up: {sha}")
+
 
 def _kill_permuter(func: str) -> list[str]:
     """Kill a backgrounded permuter and clean up pidfiles + cluster marker.
@@ -2738,6 +2804,8 @@ def main() -> None:
     pcm = sub.add_parser("commit-match", help="verify 100% match in both objdiff + report.json, then commit (refuses otherwise)")
     pcm.add_argument("func")
     pcm.add_argument("-m", "--message", help="commit message (default: 'Match <func>')")
+    pcm.add_argument("--with-header", action="store_true",
+                     help="after the .c commit, also commit any modified .h/.static.h files that reference the function (verifies build still passes first)")
     pcm.set_defaults(handler=cmd_commit_match)
 
     pps = sub.add_parser("permute-stop", help="stop a backgrounded permuter run")
