@@ -55,30 +55,10 @@
                              __FILE__, line, line_id);                        \
     } while (0)
 
-static Vec2 mpLib_803BF718[2] = { { -1.0F, -400.0F }, { 1.0F, -400.0F } };
-static MapLine mpLib_803BF728 = { 0, 1, -1, -1, -1, -1, 1, 0 };
-static MapJoint mpLib_803BF738 = {
-    1, 0, 0, 0, 0, -9.0F, -408.0F, 9.0F, -392.0F, 2,
-};
-static MapCollData mpLib_803BF760 = {
-    /*  +0 */ mpLib_803BF718,
-    /*  +4 */ 2,
-    /*  +8 */ &mpLib_803BF728,
-    /*  +C */ 0x00000001,
-    /* +10 */ 0,
-    /* +12 */ 1,
-    /* +14 */ 0,
-    /* +16 */ 0,
-    /* +18 */ 0,
-    /* +1A */ 0,
-    /* +1C */ 0,
-    /* +1E */ 0,
-    /* +20 */ 0,
-    /* +22 */ 0,
-    /* +24 */ &mpLib_803BF738,
-    /* +28 */ 0x00000001,
-    /* +2C */ 0x00000000,
-};
+/* static */ extern Vec2 mpLib_803BF718[2];
+/* static */ extern MapLine mpLib_803BF728;
+/* static */ extern MapJoint mpLib_803BF738;
+/* static */ extern MapCollData mpLib_803BF760;
 
 MapCollData* mpLib_8004D164(void)
 {
@@ -5688,6 +5668,7 @@ void mpUncheckBounding(void)
     didCheckBounding = false;
 }
 
+static u8 data_section_pad[24] = { 0 };
 static HSD_Chan mpLib_803BF540 = {
     NULL,
     GX_COLOR0A0,
@@ -5702,6 +5683,7 @@ static HSD_Chan mpLib_803BF540 = {
     GX_AF_NONE,
     NULL,
 };
+static char mpLib_lbl_803BF570[] = "B(%d,%d)-(%d,%d)\n";
 
 void mpLib_SetupDraw(GXColor color)
 {
@@ -6529,6 +6511,31 @@ void mpLib_8005A2DC(void)
     }
     HSD_StateInvalidate(-1);
 }
+
+static Vec2 mpLib_803BF718[2] = { { -1.0F, -400.0F }, { 1.0F, -400.0F } };
+static MapLine mpLib_803BF728 = { 0, 1, -1, -1, -1, -1, 1, 0 };
+static MapJoint mpLib_803BF738 = {
+    1, 0, 0, 0, 0, -9.0F, -408.0F, 9.0F, -392.0F, 2,
+};
+static MapCollData mpLib_803BF760 = {
+    /*  +0 */ mpLib_803BF718,
+    /*  +4 */ 2,
+    /*  +8 */ &mpLib_803BF728,
+    /*  +C */ 0x00000001,
+    /* +10 */ 0,
+    /* +12 */ 1,
+    /* +14 */ 0,
+    /* +16 */ 0,
+    /* +18 */ 0,
+    /* +1A */ 0,
+    /* +1C */ 0,
+    /* +1E */ 0,
+    /* +20 */ 0,
+    /* +22 */ 0,
+    /* +24 */ &mpLib_803BF738,
+    /* +28 */ 0x00000001,
+    /* +2C */ 0x00000000,
+};
 
 static const GXColor mpLib_804D8140 = { 0xFF, 0xFF, 0xC0, 0xFF };
 static const GXColor mpLib_804D8144 = { 0xFF, 0xFF, 0xFF, 0x80 };
