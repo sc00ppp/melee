@@ -72,7 +72,6 @@ extern u16 numActiveParticles;
 // .bss
 
 extern int psNumTexGroup[65];
-static HSD_PSFormGroup** psFormGroupArray[65];
 
 /* 4CF7E8 */ static struct ParticleConsoleState hsd_804CF7E8;
 /* 4CF810 */ static struct ParticleScreenState hsd_804CF810;

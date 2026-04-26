@@ -3,6 +3,8 @@
 #include <melee/gm/types.h>
 #include <melee/sc/types.h>
 
+static char lbl_804D4180[] = "GmTou1p";
+static char lbl_804D4188[] = "GmTou2p";
 static s32 lbl_804D4190 = 0xFFFFFFFF;
 static s32 lbl_804D4194 = -1;
 
