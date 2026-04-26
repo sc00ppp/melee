@@ -5,6 +5,7 @@ param(
     [string] $CheckoutDir = "$env:USERPROFILE\projects\melee",
     [string] $Branch = "",
     [string] $Distro = "Ubuntu",
+    [string] $UploadUrl = "",
     [int] $Cores = 0,
     [int] $Memory = 0,
     [switch] $InstallPrereqs,
@@ -52,6 +53,36 @@ function Write-LinuxScript {
 
     $Content = $Content -replace "`r?`n", "`n"
     [System.IO.File]::WriteAllText($Path, $Content, [System.Text.Encoding]::ASCII)
+}
+
+function Send-WorkerLog {
+    param(
+        [string] $Path,
+        [string] $Name
+    )
+
+    if (-not $UploadUrl -or -not (Test-Path $Path)) {
+        return
+    }
+
+    try {
+        $EscapedName = [uri]::EscapeDataString($Name)
+        Invoke-WebRequest -Uri "${UploadUrl}?name=${EscapedName}" `
+            -Method Post `
+            -InFile $Path `
+            -ContentType "text/plain" `
+            -UseBasicParsing | Out-Null
+        Write-Host "Uploaded bootstrap log: $Name"
+    } catch {
+        Write-Warning "Could not upload bootstrap log: $_"
+    }
+}
+
+trap {
+    $ErrorPath = Join-Path $env:TEMP "pah-bootstrap-error-$PID.txt"
+    $_ | Format-List * -Force | Out-String | Set-Content -LiteralPath $ErrorPath
+    Send-WorkerLog $ErrorPath "bootstrap-error-$env:COMPUTERNAME.txt"
+    break
 }
 
 function Resolve-WorkerCores {
@@ -198,6 +229,7 @@ ninja tools
                 Write-Host "---- build-linux toolchain log ----"
                 Get-Content -LiteralPath $LogPath -Tail 80
                 Write-Host "----------------------------------"
+                Send-WorkerLog $LogPath "bootstrap-toolchain-$env:COMPUTERNAME.log"
             }
             throw "Failed to prepare build-linux toolchain. See $LogPath"
         }

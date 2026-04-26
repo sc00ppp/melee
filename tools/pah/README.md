@@ -182,6 +182,12 @@ fetches `bootstrap-worker-linux.sh` from this controller PC over LAN, downloads 
 optionally installs packages, builds the same Docker worker image, and starts
 `pah.py run-server` directly against the host Docker daemon.
 
+The kit server accepts failure-log uploads. If a worker bootstrap fails, check:
+
+```powershell
+build-linux\pah-worker-kit\uploads\
+```
+
 If you want the worker to fetch bootstrap scripts from GitHub instead of the
 LAN server, pass:
 

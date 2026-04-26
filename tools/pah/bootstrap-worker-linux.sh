@@ -2,6 +2,7 @@
 set -euo pipefail
 
 kit_url=""
+upload_url=""
 repo_url="https://github.com/davidfeira/meleeDecomp.git"
 checkout_dir="$HOME/projects/melee"
 branch=""
@@ -15,6 +16,7 @@ no_start="0"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --kit-url) kit_url="$2"; shift 2 ;;
+    --upload-url) upload_url="$2"; shift 2 ;;
     --repo-url) repo_url="$2"; shift 2 ;;
     --checkout-dir) checkout_dir="$2"; shift 2 ;;
     --branch) branch="$2"; shift 2 ;;
@@ -32,6 +34,22 @@ done
   echo "Usage: $0 --kit-url http://controller:8123/pah-worker-kit.zip [--install-packages]" >&2
   exit 2
 }
+
+tmp_dir="$(mktemp -d)"
+log_file="$tmp_dir/pah-bootstrap-linux.log"
+
+finish() {
+  status=$?
+  if [[ "$status" != "0" && -n "$upload_url" && -f "$log_file" ]]; then
+    name="bootstrap-linux-$(hostname).log"
+    curl -fsS -X POST --data-binary @"$log_file" "$upload_url?name=$name" || true
+  fi
+  rm -rf "$tmp_dir"
+  exit "$status"
+}
+
+trap finish EXIT
+exec > >(tee "$log_file") 2>&1
 
 if [[ "$install_packages" == "1" ]]; then
   if command -v apt-get >/dev/null 2>&1; then
@@ -64,8 +82,6 @@ if [[ -n "$branch" ]]; then
   git -C "$checkout_dir" pull --ff-only
 fi
 
-tmp_dir="$(mktemp -d)"
-trap 'rm -rf "$tmp_dir"' EXIT
 zip_path="$tmp_dir/pah-worker-kit.zip"
 if command -v curl >/dev/null 2>&1; then
   curl -fsSL "$kit_url" -o "$zip_path"
