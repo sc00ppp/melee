@@ -5,8 +5,8 @@ param(
     [string] $CheckoutDir = "$env:USERPROFILE\projects\melee",
     [string] $Branch = "",
     [string] $Distro = "Ubuntu",
-    [int] $Cores = ([Math]::Max(1, [Math]::Min([Environment]::ProcessorCount - 2, 8))),
-    [int] $Memory = 4,
+    [int] $Cores = 0,
+    [int] $Memory = 0,
     [switch] $InstallPrereqs,
     [switch] $InstallWslPackages,
     [switch] $SkipToolchain,
@@ -54,6 +54,30 @@ function Write-LinuxScript {
     [System.IO.File]::WriteAllText($Path, $Content, [System.Text.Encoding]::ASCII)
 }
 
+function Resolve-WorkerCores {
+    param([int] $Requested)
+
+    if ($Requested -gt 0) {
+        return $Requested
+    }
+    return [Math]::Max(1, [Environment]::ProcessorCount)
+}
+
+function Resolve-WorkerMemory {
+    param([int] $Requested)
+
+    if ($Requested -gt 0) {
+        return $Requested
+    }
+
+    try {
+        $TotalBytes = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+        return [Math]::Max(1, [int] [Math]::Floor(($TotalBytes / 1GB) * 0.75))
+    } catch {
+        return 4
+    }
+}
+
 function Install-WindowsPrereqs {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
         Write-Warning "winget not found; cannot auto-install Git or Docker Desktop."
@@ -97,6 +121,10 @@ Assert-Command wsl.exe "Install WSL and an Ubuntu distro first, or rerun with -I
 Assert-Command docker "Install and start Docker Desktop first, or rerun with -InstallPrereqs."
 
 docker info | Out-Null
+
+$WorkerCores = Resolve-WorkerCores $Cores
+$WorkerMemory = Resolve-WorkerMemory $Memory
+Write-Host "Worker resource budget: $WorkerCores cores, ${WorkerMemory}GB memory"
 
 $CheckoutParent = Split-Path -Parent $CheckoutDir
 New-Item -ItemType Directory -Force -Path $CheckoutParent | Out-Null
@@ -176,7 +204,7 @@ ninja tools
     }
 
     if (-not $NoStart) {
-        & .\tools\pah\start-wsl-worker.ps1 -Distro $Distro -Cores $Cores -Memory $Memory
+        & .\tools\pah\start-wsl-worker.ps1 -Distro $Distro -Cores $WorkerCores -Memory $WorkerMemory
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to start WSL p@h worker."
         }

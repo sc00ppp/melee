@@ -54,7 +54,7 @@ foreach ($Address in $Addresses) {
     $BootstrapUrl = "$BootstrapBaseUrl/tools/pah/bootstrap-worker.ps1"
     $KitUrl = "http://${Address}:${Port}/pah-worker-kit.zip"
     Write-Host ""
-    Write-Host "powershell -ExecutionPolicy Bypass -NoProfile -Command `"irm $BootstrapUrl -OutFile `$env:TEMP\pah-bootstrap.ps1; & `$env:TEMP\pah-bootstrap.ps1 -KitUrl $KitUrl -Cores 8 -Memory 4 -InstallPrereqs -InstallWslPackages`""
+    Write-Host "powershell -ExecutionPolicy Bypass -NoProfile -Command `"irm $BootstrapUrl -OutFile `$env:TEMP\pah-bootstrap.ps1; & `$env:TEMP\pah-bootstrap.ps1 -KitUrl $KitUrl -Cores 0 -Memory 0 -InstallPrereqs -InstallWslPackages`""
 }
 
 Write-Host ""
@@ -63,7 +63,7 @@ foreach ($Address in $Addresses) {
     $BootstrapUrl = "$BootstrapBaseUrl/tools/pah/bootstrap-worker-linux.sh"
     $KitUrl = "http://${Address}:${Port}/pah-worker-kit.zip"
     Write-Host ""
-    Write-Host "bash -c `"`$(curl -fsSL $BootstrapUrl)`" -- --kit-url $KitUrl --cores 8 --memory 4 --install-packages"
+    Write-Host "bash -c `"`$(curl -fsSL $BootstrapUrl)`" -- --kit-url $KitUrl --cores 0 --memory 0 --install-packages"
 }
 
 Write-Host ""

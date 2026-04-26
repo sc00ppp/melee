@@ -1,7 +1,7 @@
 param(
     [string] $Distro = "Ubuntu",
-    [int] $Cores = 1,
-    [int] $Memory = 2,
+    [int] $Cores = 0,
+    [int] $Memory = 0,
     [string] $DockerSocket = "/mnt/wsl/docker-desktop/shared-sockets/guest-services/docker.sock",
     [string] $LogDir = "build-linux",
     [string] $PidName = "pah-worker-wsl-root.pid"
@@ -25,6 +25,33 @@ function ConvertTo-BashArg {
     $Escaped = $Value.Replace($Single, "$Single\$Single$Single")
     return "$Single$Escaped$Single"
 }
+
+function Resolve-WorkerCores {
+    param([int] $Requested)
+
+    if ($Requested -gt 0) {
+        return $Requested
+    }
+    return [Math]::Max(1, [Environment]::ProcessorCount)
+}
+
+function Resolve-WorkerMemory {
+    param([int] $Requested)
+
+    if ($Requested -gt 0) {
+        return $Requested
+    }
+
+    try {
+        $TotalBytes = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+        return [Math]::Max(1, [int] [Math]::Floor(($TotalBytes / 1GB) * 0.75))
+    } catch {
+        return 4
+    }
+}
+
+$WorkerCores = Resolve-WorkerCores $Cores
+$WorkerMemory = Resolve-WorkerMemory $Memory
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $RepoWsl = ConvertTo-WslPath $RepoRoot
@@ -57,7 +84,8 @@ if [ -f $QPidFile ] && kill -0 `$(cat $QPidFile) 2>/dev/null; then
   exit 0
 fi
 rm -f $QOutLog $QErrLog $QPidFile
-nohup $QPython $QPah run-server --cores $Cores --memory $Memory > $QOutLog 2> $QErrLog &
+echo "Starting worker with $WorkerCores cores and ${WorkerMemory}GB memory"
+nohup $QPython $QPah run-server --cores $WorkerCores --memory $WorkerMemory > $QOutLog 2> $QErrLog &
 echo `$! > $QPidFile
 sleep 3
 cat $QOutLog 2>/dev/null || true

@@ -83,9 +83,11 @@ Prepare the WSL client helpers once:
 Start and stop a local WSL worker:
 
 ```powershell
-.\tools\pah\start-wsl-worker.ps1 -Cores 4 -Memory 4
+.\tools\pah\start-wsl-worker.ps1 -Cores 0 -Memory 0
 .\tools\pah\stop-wsl-worker.ps1
 ```
+
+`-Cores 0` means all logical cores. `-Memory 0` means about 75% of system RAM.
 
 Check controller/worker health:
 
@@ -119,7 +121,7 @@ On a Windows worker, the host-side p@h process runs through WSL:
 ```powershell
 .\tools\pah\build-worker-image.ps1
 .\tools\pah\prepare-wsl-client.ps1 -InstallDeps
-.\tools\pah\start-wsl-worker.ps1 -Cores 8 -Memory 4
+.\tools\pah\start-wsl-worker.ps1 -Cores 0 -Memory 0
 ```
 
 On a Linux worker, no WSL is involved:
@@ -127,7 +129,7 @@ On a Linux worker, no WSL is involved:
 ```bash
 tools/pah/build-worker-image.sh
 tools/pah/prepare-linux-client.sh
-CORES=8 MEMORY=4 tools/pah/start-linux-worker.sh
+CORES=0 MEMORY=0 tools/pah/start-linux-worker.sh
 ```
 
 No router access is needed for same-LAN workers. You only need the controller
@@ -167,6 +169,10 @@ one-liner on the Windows worker laptop. It will:
 - build `melee-pah-worker:local`
 - prepare the WSL Python p@h environment
 - start the WSL worker
+
+The printed worker commands pass `0` for cores and memory. That means "use all
+logical CPU cores" and "cap the evaluator around 75% of system RAM" on the
+worker machine.
 
 Use `-InstallWslPackages` on the laptop bootstrap if Ubuntu still needs
 `python3-venv`, `ninja`, or `gcc`.
