@@ -744,12 +744,17 @@ void grInishie1_801FBCEC(HSD_GObj* gobj, u32 index)
     Camera_80030E44(2, &effect_pos);
 }
 
+static inline void* fn_801FBF6C_inline(Item_GObj* arg0)
+{
+    return arg0->user_data;
+}
+
 void fn_801FBF6C(Item_GObj* item_gobj, Ground* gp, Vec3* pos,
                  HSD_GObj* arg3, f32 arg4)
 {
     HSD_GObj* gobj;
     s32 i;
-    Item* ip = item_gobj->user_data;
+    Item* ip = fn_801FBF6C_inline(item_gobj);
 
     for (i = 0; i < 19; i++) {
         if (gp->gv.inishie1.blocks[i].jobj2 ==
