@@ -33,6 +33,74 @@
 #include <baselib/random.h>
 #include <baselib/spline.h>
 
+S16Vec3 grKg_803E16E0[6] = {
+    { 0x0002, 0x000A, 0x0013 }, { 0x0003, 0x000A, 0x0016 },
+    { 0x0005, 0x000A, 0x002B }, { 0x0006, 0x000A, 0x002C },
+    { 0x0000, 0x0001, 0x0000 }, { 0x0001, 0x0002, 0x0002 },
+};
+
+StageCallbacks grKg_803E1704[12] = {
+    { NULL, NULL, NULL, NULL, 0 },
+    { grKongo_801D6074, grKongo_801D6190, grKongo_801D6198, grKongo_801D6378,
+      0 },
+    { grKongo_801D6074, grKongo_801D6190, grKongo_801D6198, grKongo_801D6378,
+      0 },
+    { grKongo_801D6038, grKongo_801D6064, grKongo_801D606C, grKongo_801D6070,
+      0 },
+    { grKongo_801D5FA8, grKongo_801D5FD4, grKongo_801D5FDC, grKongo_801D5FE0,
+      0 },
+    { grKongo_801D55D8, grKongo_801D5774, grKongo_801D577C, grKongo_801D5FA4,
+      0 },
+    { grKongo_801D5FE4, grKongo_801D6028, grKongo_801D6030, grKongo_801D6034,
+      0 },
+    { grKongo_801D637C, grKongo_801D64B4, grKongo_801D64BC, grKongo_801D6518,
+      0 },
+    { grKongo_801D637C, grKongo_801D64B4, grKongo_801D64BC, grKongo_801D6518,
+      0 },
+    { grKongo_801D637C, grKongo_801D64B4, grKongo_801D64BC, grKongo_801D6518,
+      0 },
+    { grKongo_801D5490, grKongo_801D5574, grKongo_801D557C, grKongo_801D55D4,
+      0xC0000000 },
+    { grKongo_801D651C, grKongo_801D6660, grKongo_801D6668, grKongo_801D69AC,
+      0 },
+};
+
+char grKg_803E17F4[] = "/GrKg.dat";
+
+static struct {
+    u32 internal_stage_id;
+    StageCallbacks* callbacks;
+    char* data1;
+    void (*OnInit)(void);
+    void (*OnDemoInit)(int);
+    void (*OnLoad)(void);
+    void (*OnStart)(void);
+    bool (*callback4)(void);
+    DynamicsDesc* (*callback5)(enum_t);
+    bool (*callback6)(Vec3*, int, HSD_JObj*);
+    u32 flags2;
+    S16Vec3* x2C;
+    size_t x30;
+    char fmt[0x24];
+} grKg_803E1800 = {
+    KONGO,
+    grKg_803E1704,
+    grKg_803E17F4,
+    grKongo_801D523C,
+    grKongo_801D5238,
+    grKongo_801D52F8,
+    grKongo_801D52FC,
+    grKongo_801D5338,
+    grKongo_801D8444,
+    grKongo_801D844C,
+    1,
+    grKg_803E16E0,
+    6,
+    "%s:%d: couldn t get gobj(id=%d)\n",
+};
+
+char grKg_803E1858[] = "grkongo.c";
+
 void grKongo_801D5490(Ground_GObj* arg0)
 {
     Ground* temp_r31;
@@ -1305,7 +1373,7 @@ bool grKongo_801D5338(void)
 HSD_GObj* grKongo_801D5340(s32 gobj_id)
 {
     HSD_GObj* gobj;
-    StageCallbacks* callbacks = &grKg_803E16E0[gobj_id + 1];
+    StageCallbacks* callbacks = &grKg_803E1704[gobj_id];
 
     gobj = Ground_GetStageGObj(gobj_id);
 
@@ -1317,17 +1385,14 @@ HSD_GObj* grKongo_801D5340(s32 gobj_id)
         if (callbacks->callback3 != NULL) {
             gp->x1C_callback = callbacks->callback3;
         }
-        // 0x80
         if (callbacks->callback0 != NULL) {
             callbacks->callback0(gobj);
         }
-        // 0x94
         if (callbacks->callback2 != NULL) {
             HSD_GObj_SetupProc(gobj, callbacks->callback2, 4);
         }
     } else {
-        OSReport("%s:%d: couldn t get gobj(id=%d)\n", "grstory.c", 220,
-                 gobj_id);
+        OSReport(grKg_803E1800.fmt, grKg_803E1858, 0x10E, gobj_id);
     }
     return gobj;
 }
