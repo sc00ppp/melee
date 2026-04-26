@@ -202,7 +202,9 @@ LAN server, pass:
 
 - Docker/Desktop or the Linux Docker daemon must be running before building the
   image.
-- For WSL-based workers, enable Docker Desktop WSL integration for Ubuntu.
+- For WSL-based workers, enable Docker Desktop WSL integration for Ubuntu. The
+  start script auto-detects the Docker socket, but Docker Desktop still needs to
+  expose one inside that distro.
 - On Windows, Docker handles the sandbox, but the p@h worker host process still
   runs in WSL. Native Windows workers currently fail on Docker Desktop's named
   pipe path.
