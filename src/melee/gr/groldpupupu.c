@@ -40,6 +40,20 @@ static int grOp_804D48B0[1][2] = { { 2, 3 } };
 
 static int grOp_804D48E0[1][2] = { { 0, 0 } };
 
+/* static */ const f32 grOp_804DBA20 = -10.0f;
+/* static */ const f32 grOp_804DBA24 = 200.0f;
+/* static */ const f32 grOp_804DBA28 = 50.0f;
+/* static */ const f32 grOp_804DBA2C = 10.0f;
+/* static */ const f32 grOp_804DBA30 = -200.0f;
+/* static */ const f32 grOp_804DBA34 = 20.0f;
+/* static */ const f32 grOp_804DBA38 = 2.0f;
+/* static */ const f32 grOp_804DBA3C = 1.0f;
+/* static */ const f32 grOp_804DBA40 = -150.0f;
+/* static */ const f32 grOp_804DBA44 = 40.0f;
+/* static */ const double grOp_804DBA48 = 4503601774854144;
+/* static */ const f32 grOp_804DBA50 = 0.0f;
+/* static */ const f32 grOp_804DBA54 = 0.5f;
+
 StageCallbacks grOp_803E6688[9] = {
     { grOldPupupu_8021099C, grOldPupupu_802109C8, grOldPupupu_802109D0,
       grOldPupupu_802109D4, 0 },
@@ -341,16 +355,14 @@ bool grOldPupupu_8021128C(Vec* vec, f32 maxX, f32 minX, f32 maxY, f32 minY)
 
 bool fn_802112F4(Ground_GObj* gobj, HSD_GObj* fighter_gobj, Vec3* vel)
 {
-    Ground* gp;
     Vec3 pos;
     PAD_STACK(8);
 
     ftLib_80086644(fighter_gobj, &pos);
-    vel->y = 0.0F;
-    vel->z = 0.0F;
+    vel->y = grOp_804DBA50;
+    vel->z = grOp_804DBA50;
 
-    gp = gobj->user_data;
-    switch (gp->gv.unk.xDC) {
+    switch (((Ground*) gobj->user_data)->gv.unk.xDC) {
     case 1:
         if (grOldPupupu_8021128C(&pos, grOp_804D6A98->x1C, grOp_804D6A98->x20,
                                  grOp_804D6A98->x24,
@@ -371,7 +383,7 @@ bool fn_802112F4(Ground_GObj* gobj, HSD_GObj* fighter_gobj, Vec3* vel)
         break;
     }
 
-    vel->x = 0.0F;
+    vel->x = grOp_804DBA50;
     return false;
 }
 
