@@ -1893,6 +1893,99 @@ def cmd_dispatch(args: argparse.Namespace) -> None:
             print(f"  OPUS    {func}  — {reason}")
 
 
+def cmd_brief(args: argparse.Namespace) -> None:
+    """Emit a complete subagent prompt for working on <func>.
+
+    Includes:
+    - target metadata (file path, current fuzzy %)
+    - prior decomp-notes entry for this function (if any)
+    - decomp-notes entries for embedding-similar functions (pattern hints)
+    - the standard protocol steps (commit-match, log-stuck, false-positive rule)
+    - hard-stop rules (no destructive git ops, no raw commits)
+
+    Mama Claude calls this and uses the output as the subagent prompt body.
+    Auto-injects what `notes <func>` would surface, so the subagent doesn't
+    have to fetch it themselves and so prior diagnoses + sibling patterns
+    actually inform the next attempt.
+    """
+    func = args.func
+
+    # Resolve source file
+    try:
+        c_file = find_c_file(func)
+        c_rel = rel(c_file).as_posix()
+    except SystemExit:
+        c_rel = "<unknown source — locate via find_c_file>"
+
+    fuzzy = _current_fuzzy_pct(func)
+    fuzzy_str = f"{fuzzy:g}%" if fuzzy is not None else "(unknown — run prep first)"
+
+    # Direct notes entry
+    notes = _parse_notes()
+    direct_entry = notes.get(func)
+
+    # Embedding-similar lookups (slow: load jina model). Skip unless --similar.
+    similar_with_notes: list[tuple[str, dict]] = []
+    similar_recent_matches: list[str] = []
+    asm_path = BUILD_LINUX / f"{func}.s"
+    if args.similar and asm_path.exists():
+        recent = set(_recent_matched_funcs(limit=80))
+        for s in find_similar_via_embeddings(asm_path, n=15, exclude=func):
+            if s in notes and (not direct_entry or notes[s]["header"] != direct_entry["header"]):
+                if len(similar_with_notes) < 3:
+                    similar_with_notes.append((s, notes[s]))
+            if s in recent and len(similar_recent_matches) < 3:
+                similar_recent_matches.append(s)
+            if len(similar_with_notes) >= 3 and len(similar_recent_matches) >= 3:
+                break
+
+    # Build the prompt
+    print(f"Subagent in Melee decomp swarm. Target: `{func}` in `{c_rel}`. Current fuzzy: {fuzzy_str}.")
+    print()
+
+    if direct_entry:
+        print(f"### PRIOR DIAGNOSIS for {func} (from decomp-notes.md)")
+        print(f"Read this carefully — past attempts and what's been ruled out:")
+        print()
+        print(direct_entry["body"].strip())
+        print()
+
+    if similar_with_notes:
+        print(f"### SIMILAR-FUNCTION DIAGNOSES (by ASM embedding, may share blocker pattern)")
+        for name, entry in similar_with_notes:
+            print()
+            print(entry["body"].strip())
+        print()
+
+    if similar_recent_matches:
+        print(f"### RECENTLY MATCHED SIBLINGS (pattern-transfer hints)")
+        print(f"These embedding-similar functions were matched in the last 80 commits.")
+        print(f"Run `git show <SHA> -- <file>` for each to see what fix worked:")
+        for s in similar_recent_matches:
+            print(f"- {s}")
+        print()
+
+    print("### PROTOCOL (CLAUDE.md swarm flow)")
+    print(f"1. `python tools/permute.py prep {func} -q --m2c --similar 3 --examples 2`")
+    print(f"2. Try at most **2** source-shape variants. Don't re-try anything ruled out above.")
+    print(f"3. If 100%: `python tools/permute.py commit-match {func}` — verifies fuzzy=100% in BOTH objdiff AND report.json. NEVER raw `git commit`. If a `.h` change is needed, REPORT the path; mama lands it in a follow-up.")
+    print(f"4. If permuter-territory near-miss (regalloc/scheduling/expression-order, no reloc-symbol diffs): `python tools/permute.py diff {func} --auto-permute --cluster`")
+    print(f"5. If stuck: MUST call `python tools/permute.py log-stuck {func} --tags=… --diagnosis=\"…\" --tried=\"…\" --likely-fix=\"…\"` BEFORE reporting back. The diagnosis is auto-indexed by ASM embedding for future attempts.")
+    print()
+    print("### CRITICAL FALSE-POSITIVE RULE")
+    print(f"If the diff is dominated by `@ha`/`@l` reloc-symbol mismatches (BSS-anchor `bss.0+0xN` vs `lbl_X+0`, sdata2 `@N@sda21` vs named global, `.data.0+0xN` vs `lbl_X`), DO NOT dispatch the permuter — its scorer treats those as equivalent (post-link bytes match) but `report.json fuzzy` does not. Tag as `permuter-false-positive` + the layout class and `log-stuck`.")
+    print()
+    print("### HARD-STOP RULES")
+    print(f"- NEVER raw `git commit` for a Match. ONLY `commit-match` is authorized.")
+    print(f"- NEVER `git stash` (push or pop), `git restore`, `git checkout -- <file>`, `git reset --hard`, `git clean -f`, or `rm` on tracked files. The working tree is shared with mama and other subagents — those clobber other agents' uncommitted work.")
+    print(f"- NEVER edit files outside `src/melee/`, `src/sysdolphin/`, or `{c_rel}`. No tool changes, no .gitignore edits, no header edits unless they're the immediate dependency of your match.")
+    print(f"- NEVER kill a permuter you didn't launch.")
+    print(f"- If `git status --short` shows unfamiliar changes, leave them alone.")
+    print()
+    print("### REPORT FORMAT")
+    print("Report one of: `matched(SHA)` / `permuter-launched(pid)` / `stuck(logged via log-stuck)` / `false-positive(logged)`. Keep it concise.")
+
+
 def cmd_outputs(args: argparse.Namespace) -> None:
     """Show per-function permuter zero-score outputs with their diffs vs base.c.
 
@@ -2287,6 +2380,15 @@ def main() -> None:
     )
     pds.add_argument("funcs", nargs="+", help="function names to dispatch")
     pds.set_defaults(handler=cmd_dispatch)
+
+    pbr = sub.add_parser(
+        "brief",
+        help="emit a complete subagent prompt for working on a function (auto-injects prior diagnoses)",
+    )
+    pbr.add_argument("func")
+    pbr.add_argument("--similar", action="store_true",
+                     help="also include diagnoses from embedding-similar functions and recent matched siblings (slow: loads jina model)")
+    pbr.set_defaults(handler=cmd_brief)
 
     ppk = sub.add_parser("picker", help="list undecompiled functions sorted by difficulty")
     ppk.add_argument("--limit", type=int, default=30, help="max results (default 30)")
