@@ -51,6 +51,38 @@ StageCallbacks grNKr_803E57F0[4] = {
       grKinokoRoute_80208368, 0xC0000000 },
 };
 
+char grNKr_803E5840[12] = "/GrNKr.dat";
+
+struct {
+    StageData stage_data;
+    char osr_format[0x24];
+    char osr_file[0x10];
+    char x68[0xC];
+    char x74[0xC];
+    char x80[0x14];
+} grNKr_803E584C = {
+    {
+        KINOKOROUTE,
+        grNKr_803E57F0,
+        grNKr_803E5840,
+        grKinokoRoute_80207420,
+        grKinokoRoute_8020741C,
+        grKinokoRoute_80207490,
+        grKinokoRoute_802074D8,
+        grKinokoRoute_80207544,
+        grKinokoRoute_80208754,
+        grKinokoRoute_8020875C,
+        (1 << 0),
+        NULL,
+        0,
+    },
+    "%s:%d: couldn t get gobj(id=%d)\n",
+    "grkinokoroute.c",
+    "translate",
+    "reb0_jobj",
+    "reb0_jobj&&eve_jobj",
+};
+
 void grKinokoRoute_8020741C(bool arg) {}
 
 void grKinokoRoute_80207420(void)
@@ -118,7 +150,8 @@ HSD_GObj* grKinokoRoute_8020754C(int gobj_id)
             HSD_GObj_SetupProc(gobj, callbacks->callback2, 4);
         }
     } else {
-        OSReport("%s:%d: couldn t get gobj(id=%d)\n", __FILE__, 249, gobj_id);
+        OSReport(grNKr_803E584C.osr_format, grNKr_803E584C.osr_file, 249,
+                 gobj_id);
     }
 
     return gobj;
