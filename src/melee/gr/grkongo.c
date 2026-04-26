@@ -1559,10 +1559,11 @@ done:
 
 bool grKongo_801D7F78(HSD_GObj* gobj)
 {
+    UNUSED u8 _pad[8];
     Vec3 pos1;
     Vec3 pos2;
     HSD_GObj* cur;
-    PAD_STACK(16);
+    PAD_STACK(12);
 
     if (grKongo_801D7E78(gobj, &pos1) == NULL) {
         return false;
