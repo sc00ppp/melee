@@ -16,7 +16,22 @@
 #include <baselib/jobj.h>
 #include <baselib/random.h>
 
-const f32 it_804DC878 = 0.0f;
+ItemStateTable it_803F55D0[] = {
+    { -1, itDosei_UnkMotion0_Anim, itDosei_UnkMotion0_Phys, itDosei_UnkMotion0_Coll },
+    { 0, itDosei_UnkMotion1_Anim, itDosei_UnkMotion1_Phys, itDosei_UnkMotion1_Coll },
+    { 2, itDosei_UnkMotion2_Anim, itDosei_UnkMotion2_Phys, itDosei_UnkMotion2_Coll },
+    { -1, itDosei_UnkMotion3_Anim, itDosei_UnkMotion3_Phys, itDosei_UnkMotion5_Coll },
+    { 3, itDosei_UnkMotion4_Anim, itDosei_UnkMotion4_Phys, NULL },
+    { 1, itDosei_UnkMotion5_Anim, itDosei_UnkMotion5_Phys, itDosei_UnkMotion5_Coll },
+    { -1, itDosei_UnkMotion6_Anim, itDosei_UnkMotion6_Phys, itDosei_UnkMotion6_Coll },
+    { -1, itDosei_UnkMotion7_Anim, itDosei_UnkMotion7_Phys, itDosei_UnkMotion7_Coll },
+    { -1, itDosei_UnkMotion8_Anim, itDosei_UnkMotion8_Phys, itDosei_UnkMotion8_Coll },
+    { 0, itDosei_UnkMotion9_Anim, itDosei_UnkMotion9_Phys, itDosei_UnkMotion9_Coll },
+    { -1, itDosei_UnkMotion10_Anim, itDosei_UnkMotion10_Phys, itDosei_UnkMotion10_Coll },
+    { 3, itDosei_UnkMotion11_Anim, itDosei_UnkMotion11_Phys, itDosei_UnkMotion11_Coll },
+};
+
+volatile const f32 it_804DC878 = 0.0f;
 
 static inline void itDosei_SetFacingAngle(Item_GObj* gobj, f32 m)
 {
@@ -35,9 +50,9 @@ static inline void itDosei_SetSpeed(Item_GObj* gobj, Item* ip, f32 speed)
 static inline void HSD_JObjSetRotationZero(Item_GObj* gobj)
 {
     HSD_JObj* jobj = gobj->hsd_obj;
-    HSD_JObjSetRotationX(jobj, 0.0f);
-    HSD_JObjSetRotationY(jobj, 0.0f);
-    HSD_JObjSetRotationZ(jobj, 0.0f);
+    HSD_JObjSetRotationX(jobj, it_804DC878);
+    HSD_JObjSetRotationY(jobj, it_804DC878);
+    HSD_JObjSetRotationZ(jobj, it_804DC878);
 }
 
 static inline void itDosei_SetRotX(HSD_JObj* jobj, f32 x)
