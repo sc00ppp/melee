@@ -237,15 +237,24 @@ void un_802FF498(void)
         HSD_SisLib_803A611C(2, ifAll_802F3404(), 14, 15, 0, 11, 0, 19);
 }
 
+static inline struct un_804A1F58_x8_t* inline_fn(int arg0)
+{
+    return &un_804A1F58[arg0].x8;
+}
+
 void un_802FF4FC(void)
 {
     int i;
+    struct un_804A1F58_x8_t* new_var2;
+    struct un_804A1F58_x8_t* new_var;
     for (i = 0; i < 6; i++) {
-        if (un_804A1F58[i].x8.x0) {
-            HSD_GObjPLink_80390228(un_804A1F58[i].x8.x0);
+        new_var = inline_fn(i);
+        if (new_var->x0) {
+            HSD_GObjPLink_80390228(new_var->x0);
         }
-        if (un_804A1F58[i].x8.x4) {
-            HSD_SisLib_803A5CC4(un_804A1F58[i].x8.x4);
+        if (new_var->x4) {
+            new_var2 = new_var;
+            HSD_SisLib_803A5CC4(new_var2->x4);
         }
     }
 }
