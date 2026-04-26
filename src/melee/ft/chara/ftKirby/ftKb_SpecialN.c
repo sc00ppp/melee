@@ -68,6 +68,7 @@ struct ftKb_Init_803CB4EC_t {
 };
 extern struct ftKb_Init_803CB4EC_t ftKb_Init_803CB4EC;
 
+extern const f32 ftKb_Init_804D9390;
 extern f32 ftKb_Init_804D93E8;
 extern f32 ftKb_Init_804D93EC;
 extern char ftKb_Init_803CB510[];
@@ -848,24 +849,28 @@ void ftKb_SpecialHi_800F3570(Fighter_GObj* gobj)
 void ftKb_SpecialHi_800F36DC(Fighter_GObj* gobj)
 {
     Fighter* fp = GET_FIGHTER(gobj);
-    fp->mv.kb.speciallw.x24 = ftKb_Init_803CB4EC.vec;
+    struct {
+        char pad[0x74];
+        Vec3 vec;
+    }* base = (void*) ftKb_Init_803CB490;
+    fp->mv.kb.speciallw.x24 = base->vec;
     fp->mv.kb.speciallw.x54 = fp->mv.kb.speciallw.x24;
-    fp->mv.kb.speciallw.x88[0] = 0.0f;
-    fp->mv.kb.speciallw.x88[4] = 0.0f;
-    fp->mv.kb.speciallw.x30 = ftKb_Init_803CB4EC.vec;
+    fp->mv.kb.speciallw.x88[0] = ftKb_Init_804D9390;
+    fp->mv.kb.speciallw.x88[4] = ftKb_Init_804D9390;
+    fp->mv.kb.speciallw.x30 = base->vec;
     fp->mv.kb.speciallw.x60 = fp->mv.kb.speciallw.x30;
-    fp->mv.kb.speciallw.x88[1] = 0.0f;
-    fp->mv.kb.speciallw.x88[5] = 0.0f;
-    fp->mv.kb.speciallw.x3C = ftKb_Init_803CB4EC.vec;
+    fp->mv.kb.speciallw.x88[1] = ftKb_Init_804D9390;
+    fp->mv.kb.speciallw.x88[5] = ftKb_Init_804D9390;
+    fp->mv.kb.speciallw.x3C = base->vec;
     fp->mv.kb.speciallw.x6C = fp->mv.kb.speciallw.x3C;
-    fp->mv.kb.speciallw.x88[2] = 0.0f;
-    fp->mv.kb.speciallw.x88[6] = 0.0f;
-    fp->mv.kb.speciallw.x48 = ftKb_Init_803CB4EC.vec;
+    fp->mv.kb.speciallw.x88[2] = ftKb_Init_804D9390;
+    fp->mv.kb.speciallw.x88[6] = ftKb_Init_804D9390;
+    fp->mv.kb.speciallw.x48 = base->vec;
     fp->mv.kb.speciallw.x78 = fp->mv.kb.speciallw.x48;
-    fp->mv.kb.speciallw.x88[3] = 0.0f;
-    fp->mv.kb.speciallw.x88[7] = 0.0f;
-    fp->mv.kb.speciallw.x18 = ftKb_Init_803CB4EC.vec;
-    fp->mv.kb.speciallw.x84 = 0.0f;
+    fp->mv.kb.speciallw.x88[3] = ftKb_Init_804D9390;
+    fp->mv.kb.speciallw.x88[7] = ftKb_Init_804D9390;
+    fp->mv.kb.speciallw.x18 = base->vec;
+    fp->mv.kb.speciallw.x84 = ftKb_Init_804D9390;
 }
 
 void ftKb_SpecialHi_800F37EC(Fighter_GObj* gobj)
