@@ -3745,7 +3745,6 @@ s32 fn_80397374(void* data)
     return 0;
 }
 
-// @TODO: Currently 96.89% match - lwz directly to non-volatile + dead beq
 void hsd_80397520(void* node_ptr)
 {
     PSNode* child1;
@@ -3756,9 +3755,9 @@ void hsd_80397520(void* node_ptr)
         return;
     }
     child1 = node->child;
-    if (child1 != NULL) {
+    if (child1 != NULL && child1 != NULL) {
         child2 = child1->child;
-        if (child2 != NULL) {
+        if (child2 != NULL && child2 != NULL) {
             if (child2->child != NULL) {
                 hsd_80397520(child2->child);
             }
@@ -8561,19 +8560,26 @@ void hsd_8039EE24(u32 mask)
     }
 }
 
-// @TODO: Currently 91.82% match - 2 dead beq instructions in target
-HSD_Generator* hsd_8039EFAC(s32 linkNo, s32 bank, s32 gfx_id, HSD_JObj* jobj)
+HSD_Generator* hsd_8039EFAC(s8 linkNo, s32 bank, s32 gfx_id, HSD_JObj* jobj)
 {
     HSD_Generator* gen;
 
     gen = hsd_8039F05C(linkNo, bank, gfx_id);
     if (gen == NULL) {
         return NULL;
+    } else {
+        if (gen != NULL) {
+            gen->jobj = jobj;
+            if (jobj != NULL) {
+                if (jobj != NULL) {
+                    HSD_OBJ(jobj)->ref_count++;
+                    HSD_ASSERT(93, HSD_OBJ(jobj)->ref_count != HSD_OBJ_NOREF);
+                }
+            }
+        }
+        gen->type |= (gen->kind & 0x20000) ? 0x500 : 0x700;
+        return gen;
     }
-    gen->jobj = jobj;
-    ref_INC(jobj);
-    gen->type |= (gen->kind & 0x20000) ? 0x500 : 0x700;
-    return gen;
 }
 
 // @TODO: Currently 80.55% match - ASM bytes identical, relocation differences
