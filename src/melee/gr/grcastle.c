@@ -38,12 +38,12 @@
 #include <MetroTRK/intrinsics.h>
 #include <MSL/trigf.h>
 
-const unkCastleCallback grCs_803B7F28[5] = {
+static const unkCastleCallback grCs_803B7F28[5] = {
     grCastle_801D0550, grCastle_801D059C, grCastle_801D05E8,
     grCastle_801D0634, grCastle_801D0680,
 };
 
-const unkCastleCallback2 grCs_803B7F3C[5] = {
+static const unkCastleCallback2 grCs_803B7F3C[5] = {
     grCastle_801D06CC, grCastle_801D0744, grCastle_801D07BC,
     grCastle_801D0834, grCastle_801D08AC,
 };
