@@ -1318,12 +1318,10 @@ void fn_803932D0(s32 type, u32 flags, s32 value)
     }
 }
 
-// @TODO: Currently 99.71% match - r30/r31 register swap
-// (startTick/ticksPerUnit)
 s32 hsd_80393328(void)
 {
-    u32 ticksPerUnit;
     s32 startTick;
+    u32 ticksPerUnit;
     s32 result;
     u8 err;
 
@@ -1635,11 +1633,12 @@ void fn_80393C14(const u8* buf, size_t size)
     int i;
 
     const u32 out_size = hsd_804CF7E8.buf_size;
-    const u32 tmp = out_size - 1;
-
     int write_pos = hsd_804CF7E8.xC;
+    int* p_write_pos = &hsd_804CF7E8.xC;
     u8* out_buf = hsd_804CF7E8.out_buf;
     u8 line_len = hsd_804CF7E8.x11;
+    u8* p_line_len = &hsd_804CF7E8.x11;
+    const u32 tmp = out_size - 1;
 
     for (i = 0; i < size; i++) {
         switch (buf[i]) {
@@ -1669,8 +1668,8 @@ void fn_80393C14(const u8* buf, size_t size)
             break;
         }
     }
-    hsd_804CF7E8.xC = write_pos;
-    hsd_804CF7E8.x11 = line_len;
+    *p_write_pos = write_pos;
+    *p_line_len = line_len;
 }
 
 s32 hsd_80393D2C(s32 enable)
@@ -3745,6 +3744,7 @@ s32 fn_80397374(void* data)
     return 0;
 }
 
+// @TODO: Currently 96.89% match - lwz directly to non-volatile + dead beq
 void hsd_80397520(void* node_ptr)
 {
     PSNode* child1;
@@ -3755,9 +3755,9 @@ void hsd_80397520(void* node_ptr)
         return;
     }
     child1 = node->child;
-    if (child1 != NULL && child1 != NULL) {
+    if (child1 != NULL) {
         child2 = child1->child;
-        if (child2 != NULL && child2 != NULL) {
+        if (child2 != NULL) {
             if (child2->child != NULL) {
                 hsd_80397520(child2->child);
             }
