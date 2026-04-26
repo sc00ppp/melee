@@ -31,7 +31,14 @@ function Assert-Command {
 function ConvertTo-WslPath {
     param([string] $WindowsPath)
 
-    $Resolved = (Resolve-Path $WindowsPath).Path
+    if (Test-Path $WindowsPath) {
+        $Resolved = (Resolve-Path $WindowsPath).Path
+    } elseif ([System.IO.Path]::IsPathRooted($WindowsPath)) {
+        $Resolved = [System.IO.Path]::GetFullPath($WindowsPath)
+    } else {
+        $Resolved = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $WindowsPath))
+    }
+
     $Drive = $Resolved.Substring(0, 1).ToLowerInvariant()
     $Rest = $Resolved.Substring(2).Replace("\", "/")
     return "/mnt/$Drive$Rest"
