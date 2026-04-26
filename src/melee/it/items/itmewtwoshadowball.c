@@ -427,8 +427,10 @@ void it_802C5B18(Item_GObj* gobj)
 bool itMewtwoshadowball_UnkMotion8_Anim(Item_GObj* gobj)
 {
     Item* ip = gobj->user_data;
-    HSD_JObj* jobj = itGetJObjGrandchild(gobj);
+    u8 _pad[8];
     Vec3 scale;
+    HSD_JObj* jobj = itGetJObjGrandchild(gobj);
+
     scale.x = scale.y = scale.z = ip->xDD4_itemVar.mewtwoshadowball.x10;
     HSD_JObjSetScale(jobj, &scale);
     return it_80273130(gobj);
