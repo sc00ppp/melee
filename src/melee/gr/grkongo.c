@@ -1485,29 +1485,31 @@ static void fn_801D7700(Ground* gp, s32 arg1, CollData* cd, s32 arg3,
 {
     Vec3* cur = &cd->cur_pos;
     s32 type = cd->x34_flags.b1234;
+    f32 segment_size;
 
     if (type == 1 || type == 3) {
         if (arg4 == mpLib_GroundEnum_Unk1) {
             f32 x1, y1, x2, y2;
+            f32 ratio;
+            s32 idx2;
+            s32 idx;
 
             mpVtxGetPos(0x1D, &x1, &y1);
             mpVtxGetPos(0x1A, &x2, &y2);
 
-            {
-                f32 segment_size = (x2 - x1) / 15.0F;
-                f32 ratio = (cur->x - x1) / segment_size;
-                s32 idx = (s32) ratio;
-                s32 idx2 = (s32) ratio;
+            segment_size = (x2 - x1) / 15.0F;
+            ratio = (cur->x - x1) / segment_size;
+            idx2 = (s32) ratio;
+            idx = (s32) ratio;
 
-                if (idx < 0) {
-                    idx2 = 0;
-                } else if ((u32) idx2 >= 15) {
-                    idx2 = 14;
-                }
-
-                grKg_803E188C[idx2].unk10 +=
-                    0.017453292F * grKg_804D6980->unkA4;
+            if (idx < 0) {
+                idx2 = 0;
+            } else if ((u32) idx2 >= 15) {
+                idx2 = 14;
             }
+
+            grKg_803E188C[idx2].unk10 +=
+                0.017453292F * grKg_804D6980->unkA4;
         }
     }
 }
