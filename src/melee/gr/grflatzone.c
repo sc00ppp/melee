@@ -770,11 +770,8 @@ void grFlatzone_80218260(void)
         Ground* gp = GET_GROUND(gobj);
         if (gp != NULL) {
             gp->gv.flatzone.xC7 = 8;
-            {
-                HSD_JObj* jobj = GET_JOBJ(gobj);
-                if (jobj != NULL) {
-                    HSD_JObjSetFlagsAll(jobj, JOBJ_HIDDEN);
-                }
+            if (gobj->hsd_obj != NULL) {
+                HSD_JObjSetFlagsAll((HSD_JObj*) gobj->hsd_obj, JOBJ_HIDDEN);
             }
         }
     }
