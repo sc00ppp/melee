@@ -174,18 +174,32 @@ try {
         $ScriptDir = Join-Path $CheckoutDir "build-linux\pah-scripts"
         New-Item -ItemType Directory -Force -Path $ScriptDir | Out-Null
         $ScriptPath = Join-Path $ScriptDir "bootstrap-toolchain.sh"
+        $LogPath = Join-Path $ScriptDir "bootstrap-toolchain.log"
         $QRepo = ConvertTo-BashArg $RepoWsl
+        $QLog = ConvertTo-BashArg ((ConvertTo-WslPath $LogPath))
 
         Write-LinuxScript $ScriptPath @"
+set -euo pipefail
+exec > >(tee $QLog) 2>&1
 cd $QRepo
+echo "Checking WSL toolchain prerequisites..."
+command -v python3
+command -v ninja
+echo "Configuring build-linux..."
 python3 configure.py --build-dir build-linux --wrapper ./build-linux/wibo
+echo "Preparing downloaded tools..."
 ninja tools
 "@
 
         $ScriptWsl = ConvertTo-WslPath $ScriptPath
         & wsl.exe -d $Distro -- bash $ScriptWsl
         if ($LASTEXITCODE -ne 0) {
-            throw "Failed to prepare build-linux toolchain."
+            if (Test-Path $LogPath) {
+                Write-Host "---- build-linux toolchain log ----"
+                Get-Content -LiteralPath $LogPath -Tail 80
+                Write-Host "----------------------------------"
+            }
+            throw "Failed to prepare build-linux toolchain. See $LogPath"
         }
     } elseif ($NeedsToolchain) {
         throw "Missing build-linux toolchain and -SkipToolchain was set."
