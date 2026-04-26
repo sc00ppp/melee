@@ -54,6 +54,20 @@ the last few mismatches.
 - **Blocker:** 3 remaining stack-offset shifts (4 bytes off — target sp+0x10, ours sp+0xc): `addi r6, r1, 0x4` should be `0x8`, `addi r28, r1, 0xc` should be `0x10`, plus a related `subi`. The depths-related local needs to start at `r1+0x10` instead of `r1+0xc`. mwcc DSE eats unused locals so padding doesn't help.
 - **Likely fix:** permuter — this is stack-allocation noise.
 
+## lbArchive_80017040 + lbArchive_800171CC (`src/melee/lb/lbarchive.c`) — paired regalloc
+
+- **Best fuzzy:** 99.93% / 99.92% (Opus subagent — cluster permuter launched, identical structure)
+- **Diagnosis:** Pure stack-offset shift, all 7 mismatches are exactly 4 bytes off (target wants 0x7c/0x80/0x84/0x88; base has 0x80/0x84/0x88/0x8c). The va_list area, length slot, and arg spill positions are uniformly off.
+- **Tried:** `u8 _[4]` padding (grew frame wrong direction), inlining `lbArchive_LoadArchive` body (broke register allocation entirely). Both reverted.
+- **Likely fix:** permuter (registered allocation territory). Sibling `lbArchive_800171CC` is structurally identical (only difference: calls `lbArchive_vLoadSections` vs `_vLoadSectionsFatal`) — same fix should apply once found.
+
+## DevText_Create (`src/melee/if/textlib.c`) — cross-TU refactor
+
+- **Best fuzzy:** 99.98% (Opus subagent — escalated, no commit)
+- **Diagnosis:** 17 mismatches dominated by symbol relocations pointing to the wrong TU. Our build references `white`/`red`/`green`/`blue`/`devtext_drawlist`/`devtext_poolhead` (currently in `textlib.c`) while target wants `un_804DDC8C/90/94/98` and `un_804D6E18/38` plus `@163`/`@186`-`@190` literals. Plus a 1-byte PAD_STACK offset.
+- **Root cause:** `config/GALE01/splits.txt:3982` shows `melee/if/textlib.c` has only `.text` + `.bss`. The `sdata2` range `0x804DDBA8..DCC8` (where white/red/green/blue live in target at DC8C-DC98 + floats at DC9C/DCA0) belongs to `melee/if/if_2FC93.c` (splits.txt:3949). OSReport/__assert string args and the drawlist/poolhead globals also belong there.
+- **Likely fix:** move `GXColor white/red/green/blue` (textlib.c lines 55-58) plus `devtext_drawlist` and `devtext_poolhead` into `if_2FC93.c`, change to `extern` in textlib.c. Cross-TU edit — out of scope for single-function subagent.
+
 ## grIceMt_801F71E8 (`src/melee/gr/gricemt.c`) — TU-wide problem
 
 - **Best fuzzy:** 99.95% (Opus subagent, attempted gr/ pattern, no improvement)
