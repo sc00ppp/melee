@@ -266,10 +266,15 @@ python3 tools/download_tool.py binutils build-linux/binutils --tag 2.42-2
     }
 
     if (-not $NoStart) {
-        & .\tools\pah\start-wsl-worker.ps1 -Distro $Distro -Cores $WorkerCores -Memory $WorkerMemory
-        if ($LASTEXITCODE -ne 0) {
+        try {
+            & .\tools\pah\start-wsl-worker.ps1 -Distro $Distro -Cores $WorkerCores -Memory $WorkerMemory
+            if ($LASTEXITCODE -ne 0) {
+                Send-WorkerRuntimeLogs $CheckoutDir
+                throw "Failed to start WSL p@h worker."
+            }
+        } catch {
             Send-WorkerRuntimeLogs $CheckoutDir
-            throw "Failed to start WSL p@h worker."
+            throw
         }
     }
 
