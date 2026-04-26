@@ -1758,20 +1758,16 @@ void fn_80122B54(Fighter_GObj* gobj)
     fp->accessory4_cb = fn_80122D2C;
 }
 
-static inline void ftPp_SpecialLw_Coll_Land(Fighter_GObj* gobj)
-{
-    Fighter* fp = GET_FIGHTER(gobj);
-    ftCommon_8007D5D4(fp);
-    Fighter_ChangeMotionState(gobj, ftPp_MS_SpecialAirLw, 0x0C4C5282,
-                              fp->cur_anim_frame, 1.0f, 0.0f, NULL);
-}
-
 void ftPp_SpecialLw_Coll(Fighter_GObj* gobj)
 {
+    Fighter* fp;
+    PAD_STACK(8);
     if (ft_80082708(gobj) == GA_Ground) {
-        Fighter* fp = GET_FIGHTER(gobj);
-        ftPartSetRotX(fp, 0, 0.0f);
-        ftPp_SpecialLw_Coll_Land(gobj);
+        ftPartSetRotX(GET_FIGHTER(gobj), 0, 0.0f);
+        fp = GET_FIGHTER(gobj);
+        ftCommon_8007D5D4(fp);
+        Fighter_ChangeMotionState(gobj, ftPp_MS_SpecialAirLw, 0x0C4C5282,
+                                  fp->cur_anim_frame, 1.0f, 0.0f, NULL);
         ftPp_set_cbs(gobj);
         fp->accessory4_cb = fn_80122D2C;
         ftCommon_ClampAirDrift(fp);
