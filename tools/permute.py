@@ -1733,10 +1733,12 @@ def cmd_classify(args: argparse.Namespace) -> None:
         print(f"action: don't dispatch permuter (false-positive class). Subagent should run log-stuck and move on.")
         return
 
-    # 4) Small pure-instruction diff → cluster-only
-    if total <= 5 and reloc_derived == 0:
+    # 4) Pure-instruction diff (regalloc/scheduling, no reloc-derived) → cluster-only.
+    # Threshold of 15 covers the regalloc cases observed in batches; above that
+    # a subagent might find a structural simplification.
+    if total <= 15 and reloc_derived == 0 and instr_count == total:
         print(f"tier: cluster-only")
-        print(f"reason: {total} instruction mismatches, no reloc-symbol diffs (pure permuter territory)")
+        print(f"reason: {total} instruction mismatches (all DIFF_ARG/regalloc territory, no reloc diffs)")
         print(f"action: python tools/permute.py diff {func} --auto-permute --cluster")
         return
 
@@ -1767,6 +1769,122 @@ def cmd_classify(args: argparse.Namespace) -> None:
     print(f"tier: opus")
     print(f"reason: fuzzy={fuzzy:g}%, {total} mismatches — significant structural work")
     print(f"action: mama Claude should review first; dispatch Opus subagent if novel structural diagnosis is needed")
+
+
+def cmd_dispatch(args: argparse.Namespace) -> None:
+    """Classify each function and AUTO-HANDLE skip / cluster-only.
+
+    For skip / cluster-only / matched, takes the action directly (no
+    subagent token spend). For haiku / sonnet / opus, prints a structured
+    list at the end so mama Claude knows which functions still need a
+    subagent dispatch and which model.
+
+    This is the orchestration layer — call it on a batch of candidates
+    from `backlog` or `picker` and it filters out the work that doesn't
+    need an LLM at all.
+    """
+    import json
+    import io
+    import contextlib
+
+    funcs = args.funcs
+    if not funcs:
+        sys.exit("provide one or more function names")
+
+    # Build all referenced .o files + report.json once so per-classify
+    # runs hit the cache. Group by source file.
+    rel_objs: list[str] = []
+    for f in funcs:
+        try:
+            cf = find_c_file(f)
+            rel_objs.append((Path("build-linux") / "GALE01" / "src" / rel(cf).relative_to("src").with_suffix(".o")).as_posix())
+        except SystemExit:
+            pass
+    if rel_objs:
+        targets = " ".join(set(rel_objs)) + " build-linux/GALE01/report.json"
+        print(f"[dispatch] building {len(set(rel_objs))} unique objects + report.json…")
+        rc = wsl(f"ninja {targets}").returncode
+        if rc != 0:
+            sys.exit(f"build failed (exit {rc})")
+
+    fired_cluster: list[str] = []
+    skipped: list[tuple[str, str]] = []
+    matched: list[str] = []
+    for_haiku: list[tuple[str, str]] = []  # (func, reason)
+    for_sonnet: list[tuple[str, str]] = []
+    for_opus: list[tuple[str, str]] = []
+
+    for func in funcs:
+        # Capture classify output to parse the tier
+        buf = io.StringIO()
+        old_argv = sys.argv
+        try:
+            class _Ns:
+                pass
+            ns = _Ns()
+            ns.func = func
+            ns.skip_build = True  # we already built above
+            with contextlib.redirect_stdout(buf):
+                cmd_classify(ns)
+        except SystemExit:
+            pass
+        out = buf.getvalue()
+        first_line = next((l for l in out.splitlines() if l.startswith("tier:")), "tier: unknown")
+        tier = first_line.split(":", 1)[1].strip()
+        reason_line = next((l for l in out.splitlines() if l.startswith("reason:")), "")
+        reason = reason_line.split(":", 1)[1].strip() if reason_line else ""
+
+        if tier == "skip":
+            skipped.append((func, reason))
+            print(f"  [skip]    {func}  ({reason[:80]})")
+        elif tier == "cluster-only":
+            # Fire the permuter directly
+            try:
+                c_file = find_c_file(func)
+            except SystemExit as e:
+                print(f"  [skip]    {func}  (no source: {e})")
+                continue
+            # Don't double-fire if a permuter already exists
+            active = {f for f, _, _ in list_active_permuters()}
+            if func in active:
+                print(f"  [active]  {func}  (already running)")
+                continue
+            print(f"  [cluster] {func}  ({reason[:80]})")
+            _launch_permuter_background(c_file, func, cluster=True)
+            fired_cluster.append(func)
+        elif tier == "haiku":
+            for_haiku.append((func, reason))
+            print(f"  [haiku]   {func}  ({reason[:80]})")
+        elif tier == "sonnet":
+            for_sonnet.append((func, reason))
+            print(f"  [sonnet]  {func}  ({reason[:80]})")
+        elif tier == "opus":
+            for_opus.append((func, reason))
+            print(f"  [opus]    {func}  ({reason[:80]})")
+        else:
+            # "skip" reasons that came from already-matched / unknown
+            if "already matched" in reason:
+                matched.append(func)
+                print(f"  [matched] {func}  (fuzzy=100, no work needed)")
+            else:
+                skipped.append((func, reason))
+                print(f"  [skip]    {func}  ({reason[:80]})")
+
+    print()
+    print("=" * 60)
+    print(f"summary: {len(fired_cluster)} cluster fired, {len(skipped)} skipped, "
+          f"{len(matched)} already matched, "
+          f"{len(for_haiku)} haiku-tier, {len(for_sonnet)} sonnet-tier, {len(for_opus)} opus-tier")
+
+    if for_haiku or for_sonnet or for_opus:
+        print()
+        print("=== NEEDS SUBAGENT DISPATCH (mama Claude action) ===")
+        for func, reason in for_haiku:
+            print(f"  HAIKU   {func}  — {reason}")
+        for func, reason in for_sonnet:
+            print(f"  SONNET  {func}  — {reason}")
+        for func, reason in for_opus:
+            print(f"  OPUS    {func}  — {reason}")
 
 
 def cmd_outputs(args: argparse.Namespace) -> None:
@@ -2156,6 +2274,13 @@ def main() -> None:
     pcl.add_argument("--skip-build", action="store_true",
                      help="don't rebuild base.o + report.json (faster but uses possibly-stale data)")
     pcl.set_defaults(handler=cmd_classify)
+
+    pds = sub.add_parser(
+        "dispatch",
+        help="classify a batch and AUTO-fire skip/cluster-only; print the rest for mama to dispatch",
+    )
+    pds.add_argument("funcs", nargs="+", help="function names to dispatch")
+    pds.set_defaults(handler=cmd_dispatch)
 
     ppk = sub.add_parser("picker", help="list undecompiled functions sorted by difficulty")
     ppk.add_argument("--limit", type=int, default=30, help="max results (default 30)")
