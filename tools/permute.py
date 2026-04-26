@@ -1023,7 +1023,12 @@ def _newest_output_mtime(func: str) -> Optional[float]:
 
 
 def _best_output(func: str) -> Optional[tuple[int, Path]]:
-    """Return (score, path) for the highest-scored output-NN-K file."""
+    """Return (score, path) for the LOWEST-score output-NN-K dir.
+
+    In permuter convention, lower score = better match. Score 0 = perfect.
+    The directory name is `output-<score>-<seq>`, so we pick the smallest
+    first number to find the closest-to-match candidate.
+    """
     nm = ROOT / "nonmatchings" / func
     if not nm.is_dir():
         return None
@@ -1032,7 +1037,7 @@ def _best_output(func: str) -> Optional[tuple[int, Path]]:
         m = re.match(r"output-(\d+)-(\d+)$", p.name)
         if m:
             score = int(m.group(1))
-            if best is None or score > best[0]:
+            if best is None or score < best[0]:
                 best = (score, p)
     return best
 
@@ -1157,7 +1162,7 @@ def cmd_harvest(args: argparse.Namespace) -> None:
         age = now - newest
         is_active = func in active_funcs
 
-        if score >= 100:
+        if score == 0:
             blockers = func_blocker_tags(func)
             if blockers and not args.show_false_positives:
                 false_pos.append((func, score, path, blockers))
@@ -1470,8 +1475,8 @@ def cmd_backlog(args: argparse.Namespace) -> None:
             if best is None:
                 continue
             score, _ = best
-            # score >= 100 in this codebase = "match" — already handled by harvest
-            if score >= 100:
+            # score == 0 = perfect match — already handled by harvest
+            if score == 0:
                 continue
             newest = _newest_output_mtime(func) or 0
             age_min = (now - newest) / 60
@@ -1481,7 +1486,8 @@ def cmd_backlog(args: argparse.Namespace) -> None:
             plateau_entries.append((func, score, age_min))
 
     # Sort: highest scores first (closer to flip in this codebase's convention)
-    plateau_entries.sort(key=lambda x: (-x[1], x[2]))
+    # Lowest score first = closest to flip = most worth re-firing
+    plateau_entries.sort(key=lambda x: (x[1], x[2]))
 
     # ---- B) Fresh near-misses from report.json that haven't been dispatched
     fresh: list[tuple[str, float, int]] = []  # (func, fuzzy_pct, mismatch_count)
