@@ -1423,6 +1423,141 @@ def cmd_notes(args: argparse.Namespace) -> None:
         print(f"no notes for {func} or any embedding-similar function")
 
 
+def cmd_backlog(args: argparse.Namespace) -> None:
+    """List functions worth re-dispatching to the cluster permuter.
+
+    Two sources, both filtered against decomp-notes structural blockers:
+
+    A) Plateau-from-harvest: had a permuter run before, plateaued with
+       a low score (close to flip). These are the strongest candidates —
+       the permuter already did the heavy exploration; more grinding has
+       a real chance.
+
+    B) Near-misses from report.json that never got a permuter dispatch.
+       Filtered to instructions <= --max-mismatches (default 6) and
+       fuzzy_match >= --min-fuzzy (default 99) so we focus on the close
+       ones. Skipped if already in notes as a structural blocker.
+
+    With --fire N, re-dispatches the top N (cluster mode).
+    """
+    import json
+    import time
+
+    notes = _parse_notes()
+    BLOCKER_TAGS = {"permuter-false-positive", "tu-data-osreport",
+                    "tu-wide-data", "cross-tu-globals", "data-symbols-missing"}
+
+    def is_structural_blocker(f: str) -> bool:
+        e = notes.get(f)
+        return bool(e and (e["tags"] & BLOCKER_TAGS))
+
+    active_funcs = {f for f, _, _ in list_active_permuters()}
+    nm_root = ROOT / "nonmatchings"
+
+    # ---- A) Plateaued runs (per-function best score from output dir names)
+    now = time.time()
+    plateau_entries: list[tuple[str, int, float]] = []  # (func, best_score, age_min)
+    if nm_root.is_dir():
+        for nm in sorted(nm_root.iterdir()):
+            if not nm.is_dir():
+                continue
+            func = nm.name
+            if func in active_funcs:
+                continue
+            if is_structural_blocker(func):
+                continue
+            best = _best_output(func)
+            if best is None:
+                continue
+            score, _ = best
+            # score >= 100 in this codebase = "match" — already handled by harvest
+            if score >= 100:
+                continue
+            newest = _newest_output_mtime(func) or 0
+            age_min = (now - newest) / 60
+            # Only "plateau" if it's been quiet for a bit
+            if age_min < args.plateau_min:
+                continue
+            plateau_entries.append((func, score, age_min))
+
+    # Sort: highest scores first (closer to flip in this codebase's convention)
+    plateau_entries.sort(key=lambda x: (-x[1], x[2]))
+
+    # ---- B) Fresh near-misses from report.json that haven't been dispatched
+    fresh: list[tuple[str, float, int]] = []  # (func, fuzzy_pct, mismatch_count)
+    report_path = next((p for p in (BUILD_LINUX / "GALE01" / "report.json", ROOT / "build" / "GALE01" / "report.json") if p.exists()), None)
+    if report_path is not None and not args.no_fresh:
+        rep = json.loads(report_path.read_text())
+        for u in rep.get("units", []):
+            for fn in (u.get("functions") or []):
+                name = fn.get("name")
+                if not name:
+                    continue
+                fuzzy = fn.get("fuzzy_match_percent") or 0
+                if fuzzy >= 100 or fuzzy < args.min_fuzzy:
+                    continue
+                if is_structural_blocker(name):
+                    continue
+                if name in active_funcs:
+                    continue
+                # Skip if it already has output dirs (covered in plateau list)
+                nm_dir = nm_root / name
+                if nm_dir.is_dir():
+                    continue
+                size_raw = fn.get("size", 0)
+                try:
+                    size = int(size_raw, 16) if isinstance(size_raw, str) else int(size_raw)
+                except (TypeError, ValueError):
+                    size = 0
+                instr_count = size // 4 if size else 999
+                # Estimate mismatches: if fuzzy is 99.x% on N instructions, mismatch ~= N*(1-fuzzy/100)
+                est_mismatches = max(1, int(round(instr_count * (1 - fuzzy / 100))))
+                if est_mismatches > args.max_mismatches:
+                    continue
+                fresh.append((name, fuzzy, est_mismatches))
+
+    fresh.sort(key=lambda x: (x[2], -x[1]))
+
+    # ---- Print
+    print(f"=== PLATEAU BACKLOG (had permuter, score=close, not blocked) ===")
+    if not plateau_entries:
+        print("  (empty)")
+    else:
+        for func, score, age_min in plateau_entries[:args.limit]:
+            note_marker = "  [in-notes]" if func in notes else ""
+            print(f"  {func:40s}  best-score={score}  age={age_min:.0f}min{note_marker}")
+
+    print()
+    print(f"=== FRESH BACKLOG (close near-misses, never dispatched) ===")
+    if not fresh:
+        print("  (empty)")
+    else:
+        for func, fuzzy, est in fresh[:args.limit]:
+            note_marker = "  [in-notes]" if func in notes else ""
+            # Use 4 decimals so 99.99% doesn't round to 100.00% and look matched
+            print(f"  {func:40s}  fuzzy={fuzzy:.4f}%  est-mismatches~={est}{note_marker}")
+
+    print()
+    print(f"summary: {len(plateau_entries)} plateau + {len(fresh)} fresh "
+          f"= {len(plateau_entries) + len(fresh)} candidates")
+
+    # ---- Fire N to cluster
+    if args.fire and (plateau_entries or fresh):
+        # Combine: plateau first (already had compute), then fresh
+        combined = [f for f, _, _ in plateau_entries] + [f for f, _, _ in fresh]
+        to_fire = combined[:args.fire]
+        print()
+        print(f"=== FIRING {len(to_fire)} to cluster ===")
+        for func in to_fire:
+            try:
+                c_file = find_c_file(func)
+            except SystemExit as e:
+                print(f"  [skip] {func}: {e}")
+                continue
+            print(f"  [fire] {func}")
+            _launch_permuter_background(c_file, func, cluster=True)
+
+
 def cmd_outputs(args: argparse.Namespace) -> None:
     """Show per-function permuter zero-score outputs with their diffs vs base.c.
 
@@ -1784,6 +1919,23 @@ def main() -> None:
     pls.add_argument("--from-file", dest="from_file", help="read full markdown body from this file (overrides --diagnosis/--tried/--likely-fix)")
     pls.add_argument("--force", action="store_true", help="replace existing entry for this function")
     pls.set_defaults(handler=cmd_log_stuck)
+
+    pbk = sub.add_parser(
+        "backlog",
+        help="list functions worth re-dispatching to the cluster (filtered against structural blockers)",
+    )
+    pbk.add_argument("--limit", type=int, default=20, help="max entries per section (default 20)")
+    pbk.add_argument("--plateau-min", type=int, default=30,
+                     help="only include plateau funcs idle this many min (default 30)")
+    pbk.add_argument("--max-mismatches", type=int, default=6,
+                     help="fresh: skip funcs with more than N estimated mismatches (default 6)")
+    pbk.add_argument("--min-fuzzy", type=float, default=99.0,
+                     help="fresh: skip funcs below this fuzzy %% (default 99.0)")
+    pbk.add_argument("--no-fresh", action="store_true",
+                     help="skip the fresh-near-misses section")
+    pbk.add_argument("--fire", type=int, default=0, metavar="N",
+                     help="re-dispatch top N candidates to the cluster")
+    pbk.set_defaults(handler=cmd_backlog)
 
     ppk = sub.add_parser("picker", help="list undecompiled functions sorted by difficulty")
     ppk.add_argument("--limit", type=int, default=30, help="max results (default 30)")
