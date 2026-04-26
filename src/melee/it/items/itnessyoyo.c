@@ -540,16 +540,18 @@ void it_802BF4A0(ItemLink* link, Vec3* target, itYoyoAttributes* attrs,
     link->vel.x *= 0.9f;
 }
 
-s32 it_802BF800(ItemLink* cur, Vec3* pos, itYoyoAttributes* attrs, Item* ip,
+s32 it_802BF800(ItemLink* link, Vec3* pos, itYoyoAttributes* attrs, Item* ip,
                 f32 dist)
 {
+    u8 _pad[16];
     Vec3 dir;
     ItemLink* prev;
+    ItemLink* cur = link;
     f32 size = attrs->xC_SIZE * ftLib_80086A0C(ip->owner);
     f32 len;
     f32 step;
 
-    prev = cur->prev;
+    prev = link->prev;
 
     while (prev != NULL && !cur->x2C_b0) {
         cur = prev;
@@ -563,10 +565,7 @@ s32 it_802BF800(ItemLink* cur, Vec3* pos, itYoyoAttributes* attrs, Item* ip,
         prev = prev->prev;
     }
     step = len - dist;
-    if (step > size) {
-        step = size;
-    }
-    it_802BF180(cur, pos, attrs, step);
+    it_802BF180(cur, pos, attrs, step > size ? size : step);
     if (prev != NULL) {
         return 0;
     }
