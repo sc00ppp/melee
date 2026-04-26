@@ -347,10 +347,10 @@ static inline s32 randi_between(s32 min, s32 max)
 }
 
 /// #grOldYoshi_8020EFCC
-void grOldYoshi_8020EFCC(Ground_GObj* arg)
+void grOldYoshi_8020EFCC(Ground_GObj* gobj)
 {
-    HSD_JObj* jobj = arg->hsd_obj;
-    Ground* gp = arg->user_data;
+    HSD_JObj* jobj = gobj->hsd_obj;
+    Ground* gp = HSD_GObjGetUserData(gobj);
     HSD_JObjSetFlagsAll(jobj, 0x10);
     gp->gv.oldyoshiguest.xC4 =
         rand_range(grOy_804D6A88->x16, grOy_804D6A88->x14);
