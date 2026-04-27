@@ -213,12 +213,12 @@ void it_2725_Logic108_PickedUp(Item_GObj* gobj)
 
 bool itSamuschargeshot_UnkMotion8_Anim(Item_GObj* gobj)
 {
+    Item* ip = gobj->user_data;
+    u8 _pad[8];
     Vec3 scale;
-    Item* ip = GET_ITEM(gobj);
     HSD_JObj* grandchild = itGetJObjGrandchild(gobj);
 
     scale.x = scale.y = scale.z = ip->xDD4_itemVar.samuschargeshot.xDE4;
-
     HSD_JObjSetScale(grandchild, &scale);
     return it_80273130(gobj);
 }
