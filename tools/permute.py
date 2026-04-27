@@ -55,7 +55,27 @@ _NINJA_LOCK_DIR = ROOT / "build-linux" / ".ninja-locks"
 _NINJA_LOCK_STALE_SEC = 1800  # 30 min: locks older than this are stale
 
 
-@contextlib.contextmanager
+_SWARM_EVENT_LOG = ROOT / "build-linux" / "swarm-events.jsonl"
+
+
+def _log_event(event_type: str, **fields) -> None:
+    """Append a JSONL event to the swarm event log. Best-effort — never raises.
+
+    Used by compact-brief / commit-match / log-stuck to record dispatch outcomes
+    so `permute.py events` can aggregate run-time + outcome statistics over time.
+    """
+    import json as _json
+    import time as _time
+    try:
+        _SWARM_EVENT_LOG.parent.mkdir(parents=True, exist_ok=True)
+        rec = {"ts": _time.time(), "event": event_type}
+        rec.update(fields)
+        with _SWARM_EVENT_LOG.open("a", encoding="utf-8") as f:
+            f.write(_json.dumps(rec) + "\n")
+    except OSError:
+        pass
+
+
 def _is_pid_alive(pid: int) -> bool:
     """Cheap cross-platform liveness check for a numeric pid."""
     if pid <= 0:
@@ -1079,6 +1099,7 @@ def cmd_commit_match(args: argparse.Namespace) -> None:
         sys.exit("git commit failed (see above)")
     sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     print(f"\n[commit-match] OK: {sha} for {func}")
+    _log_event("match", func=func, sha=sha, fuzzy=rep_pct, strict=objdiff_pct)
 
     if getattr(args, "with_header", False):
         _commit_header_followup(func, sha)
@@ -1531,6 +1552,7 @@ def cmd_log_stuck(args: argparse.Namespace) -> None:
     print(f"  tags: {', '.join(tags)}")
     print(f"  fuzzy: {fuzzy_str}")
     print(f"  source: {c_rel}")
+    _log_event("stuck", func=func, tags=list(tags), fuzzy=fuzzy_str)
 
 
 def _parse_notes() -> dict[str, dict]:
@@ -2178,6 +2200,98 @@ def cmd_brief_compact(args: argparse.Namespace) -> None:
     out = "\n".join(lines) + "\n"
     sys.stdout.write(out)
     cache_path.write_text(out, encoding="utf-8")
+    _log_event(
+        "brief",
+        func=func, recommendation=recommendation,
+        fuzzy=fuzzy, strict=strict, total_mismatches=total,
+        classes=classes, tu_stucks=tu_stucks,
+    )
+
+
+def cmd_events(args: argparse.Namespace) -> None:
+    """Aggregate the swarm event log into per-target lifecycles + summary stats.
+
+    Schema of build-linux/swarm-events.jsonl:
+      {ts, event: 'brief'|'match'|'stuck', func, ...details}
+
+    For each target with a brief, computes time-to-outcome (brief -> match|stuck),
+    then groups by recommendation to show which classifier verdicts pay off.
+    """
+    import json as _json
+    import time as _time
+    from collections import defaultdict
+
+    if not _SWARM_EVENT_LOG.exists():
+        print(f"no event log at {_SWARM_EVENT_LOG}")
+        return
+
+    events: list[dict] = []
+    with _SWARM_EVENT_LOG.open("r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                events.append(_json.loads(line))
+            except _json.JSONDecodeError:
+                continue
+
+    # Per-func lifecycle: brief, then match or stuck
+    by_func: dict[str, dict] = defaultdict(dict)
+    for e in events:
+        func = e.get("func")
+        if not func:
+            continue
+        et = e["event"]
+        if et == "brief":
+            by_func[func]["brief"] = e
+        elif et == "match":
+            by_func[func]["match"] = e
+        elif et == "stuck":
+            by_func[func]["stuck"] = e
+
+    now = _time.time()
+    cutoff = now - (args.since_hours * 3600) if args.since_hours else 0
+    rec_outcomes: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    rec_durations: dict[str, list[float]] = defaultdict(list)
+    untouched_briefs: dict[str, int] = defaultdict(int)
+    matches: list[tuple[str, str, float]] = []  # (func, recommendation, brief->match seconds)
+
+    for func, lc in by_func.items():
+        brief = lc.get("brief")
+        if not brief or brief["ts"] < cutoff:
+            continue
+        rec = brief.get("recommendation", "?").split(" ")[0]
+        if "match" in lc:
+            dur = lc["match"]["ts"] - brief["ts"]
+            rec_outcomes[rec]["matched"] += 1
+            rec_durations[rec].append(dur)
+            matches.append((func, rec, dur))
+        elif "stuck" in lc:
+            dur = lc["stuck"]["ts"] - brief["ts"]
+            rec_outcomes[rec]["stuck"] += 1
+            rec_durations[rec].append(dur)
+        else:
+            untouched_briefs[rec] += 1
+
+    print(f"# Swarm event analysis (last {args.since_hours}h)")
+    print()
+    print("Per recommendation:")
+    print(f"  {'recommendation':28s}  {'matched':>8s}  {'stuck':>6s}  {'open':>6s}  {'avg_min':>8s}")
+    for rec in sorted(set(list(rec_outcomes.keys()) + list(untouched_briefs.keys()))):
+        m = rec_outcomes[rec]["matched"]
+        s = rec_outcomes[rec]["stuck"]
+        o = untouched_briefs.get(rec, 0)
+        durs = rec_durations[rec]
+        avg_min = (sum(durs) / len(durs) / 60) if durs else 0
+        print(f"  {rec:28s}  {m:>8d}  {s:>6d}  {o:>6d}  {avg_min:>8.1f}")
+
+    if matches:
+        print()
+        print(f"Recent matches ({len(matches)}):")
+        matches.sort(key=lambda x: -x[2])
+        for func, rec, dur in matches[:15]:
+            print(f"  {dur/60:>6.1f}m  {rec:24s}  {func}")
 
 
 def _recent_matched_funcs(limit: int = 100) -> list[str]:
@@ -2971,6 +3085,14 @@ def main() -> None:
     pbr.add_argument("--similar", action="store_true",
                      help="also include diagnoses from embedding-similar functions and recent matched siblings (slow: loads jina model)")
     pbr.set_defaults(handler=cmd_brief)
+
+    pev = sub.add_parser(
+        "events",
+        help="aggregate swarm-events.jsonl: time-to-outcome per recommendation class",
+    )
+    pev.add_argument("--since-hours", type=float, default=24,
+                     help="only include events from the last N hours (default 24)")
+    pev.set_defaults(handler=cmd_events)
 
     pcb = sub.add_parser(
         "compact-brief",
