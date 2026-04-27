@@ -294,6 +294,7 @@ void ftAction_8007121C(Fighter_GObj* gobj, CommandInfo* cmd)
     u32 hit_group;
     u32 idx;
     struct spawn_hitbox_skip* skip;
+    HitCapsule* new_var;
     PAD_STACK(8);
 
     fp = GET_FIGHTER(gobj);
@@ -303,7 +304,8 @@ void ftAction_8007121C(Fighter_GObj* gobj, CommandInfo* cmd)
     if ((skip->xF_b4) && (fp->x1064_thrownHitbox.owner == NULL)) {
         ftAction_800715EC(gobj, cmd);
     } else {
-        hitbox = &fp->x914[cmd->u->create_hitbox_0.id];
+        new_var = &fp->x914[cmd->u->create_hitbox_0.id];
+        hitbox = new_var;
         hit_group = cmd->u->create_hitbox_0.hit_group;
         if ((hitbox->state == HitCapsule_Disabled) ||
             (hitbox->x4 != hit_group))
