@@ -126,8 +126,9 @@ static enum_t lb_80019230(void)
 
 void lb_800192A8(void (*cb)(void))
 {
+    int i;
     int prev_i = -1;
-    int i = lb_80019230();
+    i = lb_80019230();
 
     PAD_STACK(8);
 
