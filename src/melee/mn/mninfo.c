@@ -103,11 +103,13 @@ void mnInfo_802522B8(HSD_GObj* gobj)
     s32 count;
     s32 i;
     MnInfoData* data;
+    int new_var;
     HSD_JObj* jobj;
     HSD_JObj* child;
-    PAD_STACK(12);
+    PAD_STACK(8);
 
     jobj = gobj->hsd_obj;
+    count = 1;
     data = gobj->user_data;
     lb_80011E24(jobj, &child, 2, -1);
     if (data->scroll_idx != 0) {
@@ -115,10 +117,12 @@ void mnInfo_802522B8(HSD_GObj* gobj)
     } else {
         HSD_JObjSetFlagsAll(child, JOBJ_HIDDEN);
     }
-    lb_80011E24(jobj, &child, 1, -1);
+    lb_80011E24(jobj, &child, count, i = -1);
 
     count = 0;
-    for (i = 0; i < 0x42; i++) {
+    new_var = 0x42;
+    i = 0;
+    for (; i < new_var; i++) {
         if (mnInfo_80251A08(i) != 0) {
             count++;
         }
