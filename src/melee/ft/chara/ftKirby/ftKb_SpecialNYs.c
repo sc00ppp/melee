@@ -1281,11 +1281,12 @@ void ftKb_SpecialNPe_8010C06C(Fighter_GObj* gobj)
     Fighter* fp = GET_FIGHTER(gobj);
     s32 msid;
     PAD_STACK(16);
-    if (fp->cmd_vars[0] == 0) {
-        msid = (fp->fv.kb.hat.kind == FTKIND_MARS) ? ftKb_MS_MsSpecialNEnd0
-                                                   : ftKb_MS_FeSpecialNEnd0;
+    if (((Fighter*) gobj->user_data)->cmd_vars[0] == 0) {
+        msid = (((Fighter*) gobj->user_data)->fv.kb.hat.kind == FTKIND_MARS)
+                   ? ftKb_MS_MsSpecialNEnd0
+                   : ftKb_MS_FeSpecialNEnd0;
     } else {
-        msid = (fp->fv.kb.hat.kind == FTKIND_MARS)
+        msid = (((Fighter*) gobj->user_data)->fv.kb.hat.kind == FTKIND_MARS)
                    ? ftKb_MS_MsSpecialNEnd0 + 1
                    : ftKb_MS_FeSpecialNEnd0 + 1;
     }
