@@ -881,7 +881,7 @@ void mnDiagram2_UpdateScrollArrows(HSD_GObj* gobj)
     u8* base;
 
     base = (u8*) &mnDiagram2_803EEAD0;
-    data = gobj->user_data;
+    data = HSD_GObjGetUserData(gobj);
 
     jobj = data->down_arrow;
     mn_8022ED6C(jobj, (AnimLoopSettings*) (base + 0x9C));
