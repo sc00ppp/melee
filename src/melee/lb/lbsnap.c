@@ -84,7 +84,9 @@ void lbSnap_8001D4A4(int chan, char* arg1)
     struct Unk80433380_48* ptr = &lbSnap_80433380.x48[chan];
     OSTime time2 = OSGetTime();
     unsigned int time = OSTicksToSeconds(time2);
+    int new_var;
     int i;
+    new_var = ptr->num;
 
     do {
         i = 0;
@@ -95,7 +97,7 @@ void lbSnap_8001D4A4(int chan, char* arg1)
             }
             i++;
         }
-    } while (i != ptr->num);
+    } while (i != new_var);
 
     i = 0;
     while (i < 0x21) {
