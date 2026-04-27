@@ -78,6 +78,8 @@ MinorScene gm_803DF618_MinorScenes[] = {
 
 extern u8 gm_804D68F8;
 extern u8 gm_804D68F9;
+extern const float gm_804DAC78;
+extern const float gm_804DAC80;
 
 void gm_801BA8FC(void)
 {
@@ -1187,6 +1189,8 @@ void gm_801BE638(HSD_GObj* gobj)
             temp_r30->x10 = 0;
         }
         break;
+    case 2:
+        break;
     }
     if (Player_GetRemainingHP(1) <= 0 && Player_GetRemainingHP(2) <= 0) {
         temp_r28_2 = temp_r31 + temp_r29;
@@ -1210,7 +1214,7 @@ void gm_801BE638(HSD_GObj* gobj)
             lbAudioAx_8002438C(0x4E200);
             ftBossLib_8015CC14();
             gm_801A4674(6);
-            gm_SetGameSpeed(0.5F);
+            gm_SetGameSpeed(gm_804DAC80);
             lbBgFlash_80020688(temp_r29);
         }
         temp_r0_2 = temp_r30->x10;
@@ -1246,10 +1250,10 @@ void gm_801BE638(HSD_GObj* gobj)
             lbAudioAx_8002438C(0x4E200);
             ftBossLib_8015CC14();
             gm_801A4674(6);
-            gm_SetGameSpeed(0.5F);
+            gm_SetGameSpeed(gm_804DAC80);
         }
         if ((s32) temp_r30->x10 == temp_r28_3) {
-            gm_SetGameSpeed(1.0F);
+            gm_SetGameSpeed(gm_804DAC78);
         }
         temp_r3_3 = temp_r30->x10;
         if (temp_r3_3 <= temp_r28_3) {
@@ -1259,7 +1263,7 @@ void gm_801BE638(HSD_GObj* gobj)
     if (Player_GetP1Stock() <= 0) {
         gmMainLib_804D3EE0->unk_530.xB_1 = false;
         lbAudioAx_80028B90();
-        gm_SetGameSpeed(1.0F);
+        gm_SetGameSpeed(gm_804DAC78);
         gm_8016B33C(6);
         gm_8016B364(0x148);
         gm_8016B378(0x28);
@@ -1281,7 +1285,7 @@ void gm_801BE638(HSD_GObj* gobj)
     if (var_r0 != 0) {
         gmMainLib_804D3EE0->unk_530.xB_1 = false;
         lbAudioAx_80028B90();
-        gm_SetGameSpeed(1.0F);
+        gm_SetGameSpeed(gm_804DAC78);
         gm_8016B33C(6);
         gm_8016B364(0x148);
         gm_8016B378(0x28);
