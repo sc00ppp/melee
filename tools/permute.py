@@ -1028,6 +1028,7 @@ def cmd_commit_match(args: argparse.Namespace) -> None:
     """
     import json
 
+    _sweep_stale_ninja_locks()
     func = args.func
     c_file = find_c_file(func)
 
@@ -2039,6 +2040,28 @@ def _get_diff_summary(func: str, build: bool = True) -> dict:
     }
 
 
+def _sweep_stale_ninja_locks() -> int:
+    """Best-effort cleanup of stale ninja-slot locks (dead pids).
+
+    Run at the start of subagent-facing commands so a crashed permute.py
+    doesn't leave a slot blocked for up to 30 min between the next
+    acquire attempt.
+    """
+    if not _NINJA_LOCK_DIR.is_dir():
+        return 0
+    cleared = 0
+    for lock in _NINJA_LOCK_DIR.glob("slot-*.pid"):
+        try:
+            content = lock.read_text(encoding="utf-8", errors="replace").strip()
+            holder_pid = int(content) if content.isdigit() else 0
+            if holder_pid > 0 and not _is_pid_alive(holder_pid):
+                lock.unlink(missing_ok=True)
+                cleared += 1
+        except (OSError, ValueError):
+            pass
+    return cleared
+
+
 def cmd_brief_compact(args: argparse.Namespace) -> None:
     """Emit a compact diagnostic for `func` (~3K of text vs prep's 25K).
 
@@ -2053,6 +2076,9 @@ def cmd_brief_compact(args: argparse.Namespace) -> None:
 
     Cached at build-linux/briefs/<func>.txt, invalidated on .c or .o mtime change.
     """
+    cleared = _sweep_stale_ninja_locks()
+    if cleared:
+        print(f"[brief] cleared {cleared} stale ninja-slot lock(s)", file=sys.stderr)
     func = args.func
 
     try:
