@@ -71,10 +71,8 @@ void HSD_SObjLib_803A44D4(HSD_GObj* gobj, HSD_SObj* sobj, u8 priority)
 
         sobj->next = NULL;
         sobj->prev = NULL;
-    } else {
-        if (gobj->hsd_obj == sobj) {
-            HSD_GObjObject_80390ADC(gobj);
-        }
+    } else if (gobj->hsd_obj == sobj) {
+        HSD_GObjObject_80390ADC(gobj);
     }
 
     cur = gobj->hsd_obj;
@@ -82,6 +80,7 @@ void HSD_SObjLib_803A44D4(HSD_GObj* gobj, HSD_SObj* sobj, u8 priority)
         HSD_GObjObject_80390ADC(gobj);
         HSD_GObjObject_80390A70(gobj, HSD_SObjLib_804D7960, sobj);
     } else {
+        cur = gobj->hsd_obj;
         next = cur;
         while (next->next != NULL && next->x44 <= (u8) priority) {
             next = next->next;
@@ -179,15 +178,19 @@ void HSD_SObjLib_803A49E0(HSD_GObj* gobj, int unused)
 void HSD_SObjLib_803A54EC(HSD_GObj* gobj, int unused)
 {
     Mtx viewmtx;
+    int new_var;
+    void* new_var2;
     SObjLibData* data = &HSD_SObjLib_8040C3A0;
 
-    if (HSD_CObjSetCurrent(gobj->hsd_obj)) {
+    new_var2 = gobj->hsd_obj;
+    if (HSD_CObjSetCurrent(new_var2)) {
         GXSetCurrentMtx(0);
         HSD_CObjGetViewingMtx(HSD_CObjGetCurrent(), viewmtx);
         GXLoadPosMtxImm(viewmtx, 0);
         GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY,
                           GX_FALSE, GX_PTIDENTITY);
-        GXSetTexCoordGen2(GX_TEXCOORD1, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY,
+        new_var = GX_TG_MTX2x4;
+        GXSetTexCoordGen2(GX_TEXCOORD1, new_var, GX_TG_TEX0, GX_IDENTITY,
                           GX_FALSE, GX_PTIDENTITY);
         HSD_SetupChannel(&data->x78_chan0);
         HSD_SetupChannel(&data->xA8_chan1);
