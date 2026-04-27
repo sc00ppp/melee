@@ -795,18 +795,17 @@ void it_802706D0(Item_GObj* arg_item_gobj)
 
 f32 it_80270CD8(Item* arg_item, HitCapsule* arg_hit)
 {
-    // f32 temp_f0;
-    // f32 temp_f2;
     f32 temp_f4;
     f32 ret_val;
     ItemAttr* attr;
+    HitCapsule* new_var2;
+    float new_var;
     PAD_STACK(8);
 
     attr = arg_item->xCC_item_attr;
     if (arg_hit->x28 != 0) {
-        // temp_f2 = it_804D6D28->x80_float[10];
         ret_val =
-            (0.01f * arg_hit->x24 *
+            ((0.01f * arg_hit->x24) *
              ((it_804D6D28->x80_float[11] *
                (attr->x1C_damage_mul *
                 ((it_804D6D28->x80_float[10] * it_804D6D28->x80_float[8]) +
@@ -814,18 +813,20 @@ f32 it_80270CD8(Item* arg_item, HitCapsule* arg_hit)
                   (it_804D6D28->x80_float[10] * arg_hit->x28))))) +
               it_804D6D28->x80_float[12])) +
             arg_hit->x2C;
+        do {
+        } while (0);
     } else {
+        new_var = 0.01f * (new_var2 = arg_hit)->x24;
         temp_f4 = arg_item->xC9C + (f32) arg_item->xCA0;
         ret_val =
-            (0.01f * arg_hit->x24 *
+            (new_var *
              ((it_804D6D28->x80_float[11] *
                (attr->x1C_damage_mul *
                 ((it_804D6D28->x80_float[8] * temp_f4) +
-                 (it_804D6D28->x80_float[9] * (arg_hit->damage * temp_f4))))) +
+                 (it_804D6D28->x80_float[9] * (new_var2->damage * temp_f4))))) +
               it_804D6D28->x80_float[12])) +
-            arg_hit->x2C;
+            new_var2->x2C;
     }
-    // temp_f0 = it_804D6D28->x80_float[7];
     if (ret_val >= it_804D6D28->x80_float[7]) {
         ret_val = it_804D6D28->x80_float[7];
     }
