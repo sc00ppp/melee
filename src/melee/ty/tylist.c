@@ -232,24 +232,8 @@ loop:
     }
 
     if ((jobj->flags & 0x02000000) == 0) {
-        if (jobj == NULL) {
-            goto skip_dirty;
-        }
-        if (jobj == NULL) {
-            __assert(&un_804D5A78, 0x234, &un_804D5A80);
-        }
-        {
-            u32 flags = jobj->flags;
-            s32 skip = 0;
-            if ((flags & 0x800000) == 0 && (flags & 0x40)) {
-                skip = 1;
-            }
-            if (skip == 0) {
-                HSD_JObjSetMtxDirtySub(jobj);
-            }
-        }
+        HSD_JObjSetMtxDirty(jobj);
     }
-skip_dirty:
 
     if (arg->idx == un_GetTrophyTotal() - 1) {
         float pos;
@@ -261,22 +245,7 @@ skip_dirty:
         jobj->translate.y = pos;
 
         if ((jobj->flags & 0x02000000) == 0) {
-            if (jobj == NULL) {
-                goto next;
-            }
-            if (jobj == NULL) {
-                __assert(&un_804D5A78, 0x234, &un_804D5A80);
-            }
-            {
-                u32 flags = jobj->flags;
-                s32 skip = 0;
-                if ((flags & 0x800000) == 0 && (flags & 0x40)) {
-                    skip = 1;
-                }
-                if (skip == 0) {
-                    HSD_JObjSetMtxDirtySub(jobj);
-                }
-            }
+            HSD_JObjSetMtxDirty(jobj);
         }
     }
 

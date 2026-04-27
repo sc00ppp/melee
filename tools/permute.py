@@ -75,6 +75,7 @@ def _is_pid_alive(pid: int) -> bool:
             return False
 
 
+@contextlib.contextmanager
 def _ninja_slot():
     """Wait for a free ninja slot before yielding. Caps concurrent ninja
     runs across all permute.py processes at NINJA_SLOTS. Polls every 2s.
