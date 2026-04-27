@@ -96,13 +96,13 @@ void* HSD_SisLib_803A5798(s32 size)
     alloc_cur = HSD_SisLib_804D7974;
     if (size == 0) {
         OSReport("ZERO byte alloc\n");
-        OSPanic("sislib.c", 0x3C, "");
+        OSPanic("sislib.c", 0x3C, (char*) HSD_SisLib_804D6390);
     }
     remainder = size % 4;
     if (remainder != 0) {
         size += 4 - remainder;
     }
-    while (alloc_cur != NULL) {
+    while ((search = alloc_cur) != NULL) {
         alloc_tail = alloc_cur;
         alloc_cur = alloc_cur->data_0;
     }
@@ -127,24 +127,21 @@ void* HSD_SisLib_803A5798(s32 size)
     }
     if (best == NULL) {
         OSReport("Memory Empty\n");
-        OSPanic("sislib.c", 0x56, "");
+        OSPanic("sislib.c", 0x56, (char*) HSD_SisLib_804D6390);
     }
 
     search = HSD_SisLib_804D7970;
-
     if (search == best) {
         int remaining_size;
         u8* data_ptr;
         sislib_UnkAllocData* next_free;
 
-        data_ptr = (u8*) HSD_SisLib_804D7970->data_1;
-        next_free = HSD_SisLib_804D7970->data_0;
-        remaining_size = size;
-        remaining_size = (HSD_SisLib_804D7970->size - remaining_size) -
-                         (sizeof(sislib_UnkAllocData));
+        data_ptr = (u8*) search->data_1;
+        next_free = search->data_0;
+        remaining_size = search->size - size - sizeof(sislib_UnkAllocData);
         if (remaining_size < 0) {
             OSReport("Memory Empty\n");
-            OSPanic("sislib.c", 0x5F, "");
+            OSPanic("sislib.c", 0x5F, (char*) HSD_SisLib_804D6390);
         }
 
         HSD_SisLib_804D7970 = (sislib_UnkAllocData*) (data_ptr + size);
@@ -197,8 +194,9 @@ void HSD_SisLib_803A594C(void* ptr)
         sislib_UnkAllocData* old_next;
         s32 new_size;
 
+        new_size = alloc_cur->size + 0xC;
         old_next = free_cur->data_0;
-        new_size = free_cur->size + (alloc_cur->size + 0xC);
+        new_size += free_cur->size;
 
         if (alloc_prev != NULL) {
             alloc_prev->data_0 = alloc_cur->data_0;
