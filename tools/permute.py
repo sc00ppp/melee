@@ -56,26 +56,56 @@ _NINJA_LOCK_STALE_SEC = 1800  # 30 min: locks older than this are stale
 
 
 @contextlib.contextmanager
+def _is_pid_alive(pid: int) -> bool:
+    """Cheap cross-platform liveness check for a numeric pid."""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        # tasklist is reliable but slow (~200ms); use signal 0 fallback first
+        try:
+            os.kill(pid, 0)
+            return True
+        except (OSError, ProcessLookupError):
+            return False
+    else:
+        try:
+            os.kill(pid, 0)
+            return True
+        except (OSError, ProcessLookupError):
+            return False
+
+
 def _ninja_slot():
     """Wait for a free ninja slot before yielding. Caps concurrent ninja
     runs across all permute.py processes at NINJA_SLOTS. Polls every 2s.
 
-    Stale locks (older than 30 min) are reclaimed automatically — handles
-    the case where a previous holder crashed without cleanup.
+    Stale locks are reclaimed when (a) the recorded pid is dead, or (b)
+    the file is older than _NINJA_LOCK_STALE_SEC (fallback for races).
+    Without pid-liveness, a crashed subagent could block a slot for up to
+    30 min.
     """
     import time
     _NINJA_LOCK_DIR.mkdir(parents=True, exist_ok=True)
     pid = os.getpid()
     waited = 0.0
     while True:
-        # Reap stale locks (mtime-based; works cross-platform without psutil)
+        # Reap stale locks: prefer pid-liveness; fall back to mtime.
         now = time.time()
         for lock in _NINJA_LOCK_DIR.glob("slot-*.pid"):
             try:
-                if now - lock.stat().st_mtime > _NINJA_LOCK_STALE_SEC:
+                content = lock.read_text(encoding="utf-8", errors="replace").strip()
+                holder_pid = int(content) if content.isdigit() else 0
+                stale_by_age = now - lock.stat().st_mtime > _NINJA_LOCK_STALE_SEC
+                stale_by_pid = holder_pid > 0 and not _is_pid_alive(holder_pid)
+                if stale_by_age or stale_by_pid:
                     lock.unlink(missing_ok=True)
-            except OSError:
-                pass
+            except (OSError, ValueError):
+                # Best-effort: try mtime-only on read errors
+                try:
+                    if now - lock.stat().st_mtime > _NINJA_LOCK_STALE_SEC:
+                        lock.unlink(missing_ok=True)
+                except OSError:
+                    pass
         # Try to claim a slot via exclusive-create
         for i in range(NINJA_SLOTS):
             lock_path = _NINJA_LOCK_DIR / f"slot-{i}.pid"
