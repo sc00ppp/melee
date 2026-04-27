@@ -11,6 +11,8 @@
 #include "it/it_2725.h"
 #include "it/item.h"
 
+#include <baselib/random.h>
+
 typedef struct itOldkuriAttributes {
     s32* x0;
     f32 x4;
@@ -358,7 +360,38 @@ bool itOldkuri_UnkMotion9_Coll(Item_GObj* gobj)
     return it_8027C794(gobj);
 }
 
-/// #it_2725_Logic0_DmgReceived
+bool it_2725_Logic0_DmgReceived(Item_GObj* gobj)
+{
+    Item* ip = GET_ITEM(gobj);
+    itOldkuriAttributes* attr = ip->xC4_article_data->x4_specialAttributes;
+    ip->xC9C = ip->xC9C + it_8027CBFC(gobj);
+    if ((ip->xC9C > *attr->x0) || (ip->msid == 6)) {
+        it_8027C9D8(ip);
+        it_80274C88(gobj);
+        it_802756D0(gobj);
+        it_80275474(gobj);
+        it_8027CE44(gobj);
+        Camera_80030E44(2, &ip->pos);
+        if (HSD_Randf() < it_804D6D40[2]) {
+            it_802D839C(gobj);
+        } else {
+            it_802D82C4(gobj);
+        }
+    } else {
+        ip = GET_ITEM(gobj);
+        if (it_8027B798(gobj, &ip->x40_vel) != 0) {
+            if (ip->x40_vel.y <= 0.2) {
+                ip->x40_vel.y = 0.2f;
+            }
+            it_802762BC(ip);
+        } else {
+            it_802762B0(ip);
+        }
+        ip->xDD4_itemVar.oldkuri.xDF8 = 0;
+        Item_80268E5C(gobj, 9, ITEM_ANIM_UPDATE);
+    }
+    return false;
+}
 
 bool it_802D8098(Item_GObj* gobj)
 {
