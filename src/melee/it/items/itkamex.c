@@ -119,11 +119,11 @@ bool itKamex_UnkMotion1_Anim(Item_GObj* gobj)
                     ip->xDD4_itemVar.pokemon.x68 = attrs->x18;
                     ip->xDD4_itemVar.pokemon.x6C = attrs->x1C;
                 }
+                Item_80268E5C(gobj, 1, ITEM_ANIM_UPDATE);
+                ip->entered_hitlag = efLib_PauseAll;
+                ip->exited_hitlag = efLib_ResumeAll;
+                ip->on_accessory = it_802CA8DC;
             }
-            Item_80268E5C(gobj, 1, ITEM_ANIM_UPDATE);
-            ip->entered_hitlag = efLib_PauseAll;
-            ip->exited_hitlag = efLib_ResumeAll;
-            ip->on_accessory = it_802CA8DC;
         }
     }
     return false;
