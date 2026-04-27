@@ -47,6 +47,7 @@ StageCallbacks grRc_803E4E34[7] = {
 extern Vec3 grRc_803B8288;
 extern s16 grRc_803E4FF0[];
 extern s16 grRc_804D4790[4];
+extern f32 grRc_804DB644;
 
 static struct {
     int x0;
@@ -320,13 +321,14 @@ void grRCruise_80200070(Ground_GObj* arg) {}
 
 void grRCruise_80200074(Ground_GObj* gobj)
 {
-    int i;
     Ground* gp = gobj->user_data;
     HSD_JObj* jobj = GET_JOBJ(gobj);
+    int i;
+    PAD_STACK(8);
     Ground_801C2ED0(jobj, gp->map_id);
     grAnime_801C8138(gobj, gp->map_id, 0);
     for (i = 0; i < 3; i++) {
-        grAnime_801C8098(gobj, grRc_804D4790[i], 7, 1, 0.0F, 0.0F);
+        grAnime_801C8098(gobj, grRc_804D4790[i], 7, 1, grRc_804DB644, grRc_804DB644);
         gp->gv.rcruise.x3C[i].x02 =
             Ground_801C32D4(gp->map_id, grRc_804D4790[i]);
         mpJointSetCb1(gp->gv.rcruise.x3C[i].x02, gobj,
@@ -395,10 +397,11 @@ void grRCruise_80200540(Ground_GObj* gobj)
 void grRCruise_80200B48(Ground_GObj* gobj)
 {
     Ground* gp = gobj->user_data;
+    struct grRCruise_Entry* entry;
     s32 i;
 
     for (i = 0; i < 17; i++) {
-        struct grRCruise_Entry* entry = &gp->gv.rcruise.entries[i];
+        entry = &gp->gv.rcruise.entries[i];
         entry->x02 = Ground_801C32D4(gp->map_id, grRc_803E4FF0[i]);
         entry->x14 = Ground_801C3FA4(gobj, grRc_803E4FF0[i]);
         entry->x08 = 0;
