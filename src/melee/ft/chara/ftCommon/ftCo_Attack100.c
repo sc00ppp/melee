@@ -1879,6 +1879,34 @@ static bool fn_800DAD18(Fighter_GObj* gobj)
     return var_r3;
 }
 
+void ftCo_CapturePulledHi_Phys(Fighter_GObj* gobj)
+{
+    Fighter* temp_r31;
+    Vec3 tmp;
+    Vec3 sp2C;
+    Vec3 sp20;
+    float new_var2;
+    f32 new_var;
+
+    PAD_STACK(0x4);
+
+    temp_r31 = GET_FIGHTER(gobj);
+    lb_8000B1CC(GET_FIGHTER(temp_r31->victim_gobj)->mv.co.capturedamage.x18,
+                NULL, &sp20);
+    lb_8000B1CC(
+        temp_r31->parts[ftParts_GetBoneIndex(temp_r31, FtPart_XRotN)].joint,
+        NULL, &sp2C);
+
+    new_var = sp2C.x;
+    tmp.x = (new_var2 = sp20.x - new_var);
+    tmp.y = sp20.y - sp2C.y;
+    tmp.z = sp20.z - sp2C.z;
+
+    temp_r31->cur_pos.x += tmp.x;
+    temp_r31->cur_pos.y += tmp.y;
+    temp_r31->cur_pos.z += tmp.z;
+}
+
 void ftCo_CapturePulledHi_Coll(Fighter_GObj* gobj)
 {
     Fighter* fp = GET_FIGHTER(gobj);
