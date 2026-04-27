@@ -2182,6 +2182,19 @@ def cmd_brief_compact(args: argparse.Namespace) -> None:
     lines.append("")
     lines.append(f"# recommended action: {recommendation}")
 
+    if recommendation.startswith("match-attempt"):
+        lines.append("")
+        lines.append("# STOP CRITERIA (don't burn cycles on failed variants):")
+        lines.append("# - After EACH variant: re-run `permute.py diff <func>` and check the")
+        lines.append("#   strict mismatch count (e.g. '5 mismatches').")
+        lines.append("# - If mismatch count DID NOT DROP vs baseline: variant is wrong direction.")
+        lines.append("#   Revert immediately. Do NOT tweak the same variant — same shape won't")
+        lines.append("#   suddenly work. Move to your second variant or log-stuck.")
+        lines.append("# - If 2 variants attempted with no improvement: `log-stuck` and exit.")
+        lines.append("#   Mama will revisit later with new TU context. Better to churn than spin.")
+        lines.append("# - Total budget: ~5 min wall-clock for match-attempt. If you're past that")
+        lines.append("#   without reducing mismatches, stop.")
+
     if recommendation.startswith("log-stuck-immediately"):
         tags_str = ",".join(rec_tags) if rec_tags else "permuter-false-positive"
         cls_summary = " + ".join(f"{n} {c}" for c, n in sorted(classes.items(), key=lambda x: -x[1]))
