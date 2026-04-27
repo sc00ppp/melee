@@ -4713,7 +4713,8 @@ struct Fighter_804D653C_t* it_804D6D04;
 /// Article** it_804D6D38; // 8 bytes instead of 4 for some reason
 f32* it_804D6D40;
 
-/// static f32 it_804DC708 = 0.0f;
+static const f32 it_804DC708 = 0.0f;
+const f32* const _it_804DC708_addr = &it_804DC708;
 /// static f32 it_804DC70C = 0.00001f;
 /// static f32 it_804DC710 = 1.0f;
 /// static f32 it_804DC714 = -1.0f;
@@ -4744,8 +4745,8 @@ static f32 it_804DC770 = 0.0f;
 /// static f64 it_804DC798 = U32_TO_F32;
 /// static f64 it_804DC7A0 = S32_TO_F32;
 /// static f32 it_804DC7A8 = 1.0f;
-/// static f32 it_804DC7AC = 0.0f;
-/// static f32 it_804DC7B0 = F32_MAX;
+static f32 it_804DC7AC = 0.0f;
+static f32 it_804DC7B0 = F32_MAX;
 /// static f32 it_804DC7B8 = 0.0f;
 /// static f32 it_804DC7BC = -1.0f;
 /// static f32 it_804DC7C0 = 1.0f;
@@ -5911,7 +5912,7 @@ void it_80274740(Item_GObj* item_gobj)
             }
         }
     }
-    item->xD3C_spinSpeed = 0.0f;
+    item->xD3C_spinSpeed = it_804DC708;
     if (item->xDC8_word.flags.x17 == 0) {
         HSD_JObjSetRotationZ(item_jobj, item->xD3C_spinSpeed);
     } else if (item->xDC8_word.flags.x17 == 1) {
@@ -6044,8 +6045,9 @@ void it_80274D6C(Item_GObj* arg0)
 void it_80274DAC(Item_GObj* arg0)
 {
     Item* temp_r4 = GET_ITEM(arg0);
-    temp_r4->xB54.unk_x = 0.0F;
-    temp_r4->xB54.unk_y = 0.0F;
+    f32 zero = *_it_804DC708_addr;
+    temp_r4->xB54.unk_x = zero;
+    temp_r4->xB54.unk_y = zero;
     {
         Item* item = GET_ITEM(arg0);
         float right_x = item->x378_itemColl.ecb.right.x;
@@ -6230,6 +6232,8 @@ void it_80275210(Item_GObj* item_gobj)
     item->xDC8_word.flags.x1C = 1;
 }
 
+#pragma push
+#pragma dont_inline on
 void it_80275228(Item_GObj* item_gobj)
 {
     Item* item;
@@ -6245,6 +6249,7 @@ void it_80275240(Item_GObj* item_gobj)
     item = item_gobj->user_data;
     item->xDC8_word.flags.x1E = 0;
 }
+#pragma pop
 
 void it_80275258(Item_GObj* item_gobj)
 {
@@ -8971,7 +8976,7 @@ void it_802799E4(Item_GObj* item_gobj)
         return;
     }
 
-    if (cmd->timer != F32_MAX) {
+    if (cmd->timer != it_804DC7B0) {
         cmd->timer -= item->x5D0_animFrameSpeed;
     }
 
@@ -8979,12 +8984,12 @@ loop:
     if (cmd->u == NULL) {
         return;
     }
-    if (cmd->timer == F32_MAX) {
+    if (cmd->timer == it_804DC7B0) {
         if (cmd->frame_count >= item->x5D0_animFrameSpeed) {
             return;
         }
         cmd->timer = -cmd->frame_count;
-    } else if (cmd->timer > 0.0f) {
+    } else if (cmd->timer > it_804DC7AC) {
         return;
     }
 
