@@ -444,3 +444,23 @@ void fn_8024AED0(HSD_GObj* arg0)
     }
 }
 
+void fn_8024B7E4(HSD_GObj* arg0)
+{
+    HSD_JObj* sp20;
+    HSD_JObj* sp1C;
+    HSD_JObj* sp18;
+    HSD_JObj* jobj = arg0->hsd_obj;
+    f32 frame;
+    char string[12];
+
+    lb_80011E24(jobj, &sp20, 0xB, -1);
+    lb_80011E24(jobj, &sp1C, 2, -1);
+    lb_80011E24(jobj, &sp18, 1, -1);
+    frame = mn_8022EFD8(sp20, (AnimLoopSettings*) &vec_1);
+    mn_8022EFD8(sp1C, (AnimLoopSettings*) &vec_1);
+    mn_8022EFD8(sp18, (AnimLoopSettings*) &vec_1);
+    if (frame == vec_1.y) {
+        HSD_GObjPLink_80390228(arg0);
+    }
+}
+
