@@ -1709,6 +1709,22 @@ def cmd_backlog(args: argparse.Namespace) -> None:
         tu = sym_cache.get(f)
         return bool(tu and tu_stuck_count.get(tu, 0) >= 2)
 
+    # TU-refactor lock filter: when --ready and --no-tu-locked (default ON
+    # under --ready), skip any function whose TU is currently locked by a
+    # tu-lock'd refactor session. This prevents a single-function subagent
+    # from picking inside a TU someone is actively restructuring.
+    apply_tu_lock_filter = (
+        getattr(args, "ready", False)
+        and getattr(args, "no_tu_locked", True)
+    )
+    locked_tu = _locked_tu_path() if apply_tu_lock_filter else None
+
+    def in_locked_tu(f: str) -> bool:
+        if locked_tu is None:
+            return False
+        tu = sym_cache.get(f)
+        return tu == locked_tu
+
     # Dispatch marker check (--ready only): skip funcs touched within last 60 min
     apply_dispatch_filter = getattr(args, "ready", False)
     DISPATCH_EXPIRY_SEC = 60 * 60
@@ -1741,6 +1757,8 @@ def cmd_backlog(args: argparse.Namespace) -> None:
             if is_structural_blocker(func):
                 continue
             if in_stuck_tu(func):
+                continue
+            if in_locked_tu(func):
                 continue
             if is_dispatched(func):
                 continue
@@ -1783,6 +1801,8 @@ def cmd_backlog(args: argparse.Namespace) -> None:
                 if is_structural_blocker(name):
                     continue
                 if in_stuck_tu(name):
+                    continue
+                if in_locked_tu(name):
                     continue
                 if is_dispatched(name):
                     continue
@@ -1848,6 +1868,268 @@ def cmd_backlog(args: argparse.Namespace) -> None:
             (marker_dir / ".dispatched").touch()
             print(f"  [fire] {func}")
             _launch_permuter_background(c_file, func, cluster=True)
+
+
+# --- Phase 1: TU-refactor mode -----------------------------------------------
+
+_TU_LOCK_PATH = BUILD_LINUX / ".tu-refactor.lock"
+_TU_LOCK_STALE_SEC = 2 * 60 * 60  # 2 hours
+
+
+def _tu_path_normalize(file_arg: str) -> str:
+    """Normalize a TU argument (basename or repo-relative path) to repo-relative posix.
+
+    Accepts:
+      - "lbcardnew.c" -> resolved by glob src/**/lbcardnew.c
+      - "src/melee/lb/lbcardnew.c" -> as-is
+      - absolute path -> made relative to ROOT if possible.
+    """
+    p = Path(file_arg)
+    if p.is_absolute():
+        try:
+            return p.resolve().relative_to(ROOT).as_posix()
+        except ValueError:
+            return p.as_posix()
+    # If the file exists relative to ROOT, use that.
+    if (ROOT / p).exists():
+        return p.as_posix()
+    # Otherwise, glob by basename in src/.
+    if "/" not in p.as_posix():
+        cands = list(SRC.rglob(p.name))
+        if len(cands) == 1:
+            return cands[0].relative_to(ROOT).as_posix()
+        if len(cands) > 1:
+            joined = ", ".join(str(c.relative_to(ROOT).as_posix()) for c in cands[:5])
+            sys.exit(f"ambiguous TU '{file_arg}': matches {joined}")
+    return p.as_posix()
+
+
+def _read_tu_lock() -> Optional[dict]:
+    """Read the TU-refactor lock file, returning its parsed contents or None.
+
+    Auto-clears the lock if it's older than _TU_LOCK_STALE_SEC OR the
+    recorded `holder_pid` (if non-zero) is dead.
+
+    `pid` in the file is the (ephemeral) creator-process pid for diagnostics.
+    `holder_pid` is the optional persistent pid to liveness-check (e.g. an
+    agent-owned long-running process that explicitly opts in via --pid).
+    """
+    import json as _json
+    import time as _time
+    if not _TU_LOCK_PATH.exists():
+        return None
+    try:
+        data = _json.loads(_TU_LOCK_PATH.read_text(encoding="utf-8"))
+    except (OSError, _json.JSONDecodeError):
+        # Corrupt lock — remove it
+        try:
+            _TU_LOCK_PATH.unlink()
+        except OSError:
+            pass
+        return None
+    holder_pid = int(data.get("holder_pid", 0) or 0)
+    ts = float(data.get("ts", 0) or 0)
+    age = _time.time() - ts
+    stale_age = age > _TU_LOCK_STALE_SEC
+    stale_pid = holder_pid > 0 and not _is_pid_alive(holder_pid)
+    if stale_age or stale_pid:
+        try:
+            _TU_LOCK_PATH.unlink()
+        except OSError:
+            pass
+        return None
+    return data
+
+
+def _funcs_in_tu(tu_rel: str) -> list[str]:
+    """Return all function names whose source file is `tu_rel` (repo-relative)."""
+    cache = _load_or_build_symbol_cache()
+    return sorted(name for name, src in cache.items() if src == tu_rel)
+
+
+def cmd_tu_brief(args: argparse.Namespace) -> None:
+    """List stuck-tagged functions in a TU, grouped by shared blocker tags.
+
+    For each function in `<file.c>` that has a logged stuck note:
+      - shows tags + current fuzzy %
+      - groups by primary blocker pattern
+      - recommends which group to tackle together
+
+    Output is ~3K of compact text suitable as a TU-refactor briefing.
+    """
+    tu_rel = _tu_path_normalize(args.file)
+    if not (ROOT / tu_rel).exists():
+        sys.exit(f"file not found: {tu_rel}")
+
+    notes = _parse_notes()
+    cache = _load_or_build_symbol_cache()
+    # All known funcs in this TU (from symbol cache, decompiled or not).
+    tu_funcs = [n for n, src in cache.items() if src == tu_rel]
+
+    # Stuck-tagged subset: any func in this TU that has a notes entry.
+    stuck: list[tuple[str, set[str], Optional[float]]] = []
+    for name in tu_funcs:
+        e = notes.get(name)
+        if not e:
+            continue
+        fuzzy = _current_fuzzy_pct(name)
+        stuck.append((name, set(e["tags"]), fuzzy))
+
+    print(f"tu:       {tu_rel}")
+    print(f"funcs:    {len(tu_funcs)} total, {len(stuck)} with logged stuck notes")
+
+    # Group by shared blocker tags. A function may belong to multiple groups
+    # (one per tag); we count both ways.
+    tag_groups: dict[str, list[tuple[str, set[str], Optional[float]]]] = {}
+    for entry in stuck:
+        for t in entry[1]:
+            tag_groups.setdefault(t, []).append(entry)
+
+    # Lock status banner
+    lock = _read_tu_lock()
+    if lock:
+        holder = lock.get("holder_pid") or lock.get("pid")
+        if lock.get("tu") == tu_rel:
+            print(f"lock:     HELD by pid {holder} since {lock.get('ts_human','?')} (this TU)")
+        else:
+            print(f"lock:     held on a DIFFERENT TU ({lock.get('tu')}) — pid {holder}")
+    else:
+        print("lock:     none")
+
+    if not stuck:
+        print()
+        print("no logged stuck functions in this TU — nothing to refactor here.")
+        print("hint: run `python tools/permute.py notes` to see all stuck functions.")
+        return
+
+    # Print stuck functions
+    print()
+    print(f"# stuck functions in {tu_rel}:")
+    # Sort by fuzzy desc (closer-to-match first), then name
+    for name, tags, fuzzy in sorted(stuck, key=lambda x: (-(x[2] or 0), x[0])):
+        fuzzy_str = f"{fuzzy:g}%" if fuzzy is not None else "?"
+        tag_str = ", ".join(sorted(tags))
+        print(f"  {name:40s}  fuzzy={fuzzy_str:>8s}  tags=[{tag_str}]")
+
+    # Print tag groups (ranked by size — biggest cluster = highest ROI)
+    # Filter to groups with 2+ members; singletons aren't a "shared blocker".
+    multi = sorted(
+        ((tag, items) for tag, items in tag_groups.items() if len(items) >= 2),
+        key=lambda kv: (-len(kv[1]), kv[0]),
+    )
+    print()
+    print(f"# blocker groups (2+ functions sharing a tag):")
+    if not multi:
+        print("  (no shared blockers — each stuck function has unique tags)")
+    else:
+        for tag, items in multi:
+            avg_fuzzy = (
+                sum(x[2] for x in items if x[2] is not None) / max(1, sum(1 for x in items if x[2] is not None))
+                if any(x[2] is not None for x in items) else None
+            )
+            avg_str = f"{avg_fuzzy:g}%" if avg_fuzzy is not None else "?"
+            members = ", ".join(x[0] for x in items[:5])
+            if len(items) > 5:
+                members += f", +{len(items) - 5} more"
+            print(f"  [{tag}] ({len(items)} funcs, avg fuzzy={avg_str})")
+            print(f"    {members}")
+
+    # Recommendation: largest group (or stack-offset/frame-size for simplest fix).
+    print()
+    print("# recommendation:")
+    if multi:
+        top_tag, top_items = multi[0]
+        print(f"  Tackle the [{top_tag}] cluster first ({len(top_items)} funcs).")
+        print(f"  TU-refactor mode: edit the shared TU ({tu_rel}) to fix the blocker pattern,")
+        print(f"  then verify each function's fuzzy% improves.")
+        print(f"  1. python tools/permute.py tu-lock {tu_rel}")
+        print(f"  2. (edit {tu_rel} — fix the {top_tag} layout)")
+        print(f"  3. python tools/permute.py check  # verify build still passes")
+        print(f"  4. python tools/permute.py diff <each-func>  # confirm improvements")
+        print(f"  5. python tools/permute.py tu-unlock {tu_rel}")
+    else:
+        print(f"  No multi-function blocker pattern in this TU. Treat each stuck func separately.")
+
+
+def cmd_tu_lock(args: argparse.Namespace) -> None:
+    """Acquire a global TU-refactor lock for `<file.c>`.
+
+    Refuses if a lock already exists AND is fresh (pid alive, age < 2h).
+    Stale locks are auto-reclaimed.
+    """
+    import json as _json
+    import time as _time
+
+    tu_rel = _tu_path_normalize(args.file)
+    if not (ROOT / tu_rel).exists():
+        sys.exit(f"file not found: {tu_rel}")
+
+    existing = _read_tu_lock()
+    if existing:
+        holder = existing.get("holder_pid") or existing.get("pid")
+        sys.exit(
+            f"TU-refactor lock already held: {existing.get('tu')} "
+            f"(pid {holder}, since {existing.get('ts_human','?')}). "
+            f"Wait or run `tu-unlock` from the holder."
+        )
+
+    _TU_LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+    now = _time.time()
+    holder_pid = int(getattr(args, "holder_pid", 0) or 0)
+    payload = {
+        "tu": tu_rel,
+        "pid": os.getpid(),               # creator (ephemeral; for diagnostics)
+        "holder_pid": holder_pid,         # 0 = age-based timeout only; non-zero = liveness-checked
+        "ts": now,
+        "ts_human": _time.strftime("%Y-%m-%d %H:%M:%S", _time.localtime(now)),
+    }
+    # Atomic create (fail if it appeared mid-check)
+    try:
+        fd = os.open(str(_TU_LOCK_PATH), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        # Race: someone else won
+        existing = _read_tu_lock()
+        sys.exit(
+            f"TU-refactor lock just acquired by another caller: "
+            f"{existing.get('tu') if existing else '?'} "
+            f"(pid {existing.get('pid') if existing else '?'})"
+        )
+    try:
+        os.write(fd, _json.dumps(payload, indent=2).encode("utf-8"))
+    finally:
+        os.close(fd)
+    holder_str = f"holder_pid={holder_pid}" if holder_pid else "no holder pid (age-based 2h timeout only)"
+    print(f"[tu-lock] acquired for {tu_rel} (creator pid {os.getpid()}, {holder_str})")
+    print(f"  lock file: {rel(_TU_LOCK_PATH).as_posix()}")
+    print(f"  remember: `python tools/permute.py tu-unlock {tu_rel}` when done")
+
+
+def cmd_tu_unlock(args: argparse.Namespace) -> None:
+    """Release the TU-refactor lock. No-op if no lock exists."""
+    tu_rel = _tu_path_normalize(args.file)
+    existing = _read_tu_lock()
+    if not existing:
+        print(f"[tu-unlock] no lock held (no-op)")
+        return
+    held_tu = existing.get("tu")
+    if held_tu != tu_rel and not args.force:
+        sys.exit(
+            f"[tu-unlock] lock is held on '{held_tu}', not '{tu_rel}'. "
+            f"Pass --force to release anyway."
+        )
+    try:
+        _TU_LOCK_PATH.unlink()
+    except OSError as e:
+        sys.exit(f"[tu-unlock] failed to remove lock: {e}")
+    print(f"[tu-unlock] released lock on {held_tu}")
+
+
+def _locked_tu_path() -> Optional[str]:
+    """Return the repo-relative TU path under active TU-refactor lock, or None."""
+    lock = _read_tu_lock()
+    if not lock:
+        return None
+    return lock.get("tu")
 
 
 _RELOC_MARKERS = ("@ha", "@l", "@sda21", "@sda2", "@sda",
@@ -3098,6 +3380,10 @@ def main() -> None:
                      help="filter to candidates ready for immediate dispatch (excludes TUs with 2+ stuck siblings AND funcs dispatched within last 60min)")
     pbk.add_argument("--no-stuck-tu", action="store_true",
                      help="exclude candidates in TUs with 2+ logged stuck siblings")
+    pbk.add_argument("--no-tu-locked", dest="no_tu_locked", action="store_true", default=True,
+                     help="(--ready only, default ON) skip functions in a TU under active tu-lock")
+    pbk.add_argument("--allow-tu-locked", dest="no_tu_locked", action="store_false",
+                     help="disable the --no-tu-locked filter")
     pbk.set_defaults(handler=cmd_backlog)
 
     pcl = sub.add_parser(
@@ -3132,6 +3418,31 @@ def main() -> None:
     pev.add_argument("--since-hours", type=float, default=24,
                      help="only include events from the last N hours (default 24)")
     pev.set_defaults(handler=cmd_events)
+
+    ptb = sub.add_parser(
+        "tu-brief",
+        help="list stuck-tagged functions in a TU, grouped by shared blocker tag (TU-refactor mode briefing)",
+    )
+    ptb.add_argument("file", help="TU path or basename, e.g. lbcardnew.c or src/melee/lb/lbcardnew.c")
+    ptb.set_defaults(handler=cmd_tu_brief)
+
+    ptl = sub.add_parser(
+        "tu-lock",
+        help="acquire global TU-refactor lock for a translation unit (only one TU lock at a time)",
+    )
+    ptl.add_argument("file", help="TU path or basename")
+    ptl.add_argument("--pid", dest="holder_pid", type=int, default=0,
+                     help="(optional) record this pid as the lock holder; auto-reclaim if it dies. Default 0 = age-based timeout (2h) only.")
+    ptl.set_defaults(handler=cmd_tu_lock)
+
+    ptu = sub.add_parser(
+        "tu-unlock",
+        help="release the TU-refactor lock (no-op if no lock held)",
+    )
+    ptu.add_argument("file", help="TU path or basename")
+    ptu.add_argument("--force", action="store_true",
+                     help="release the lock even if it's held on a different TU")
+    ptu.set_defaults(handler=cmd_tu_unlock)
 
     pcb = sub.add_parser(
         "compact-brief",
