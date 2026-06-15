@@ -104,8 +104,18 @@ const lbColl_80008D30_arg1 grKg_803B7FB0 = {
 };
 extern const f32 grKg_804DAFA0;
 extern const f32 grKg_804DAFA4;
+extern const f32 grKg_804DAFA8;
+extern const f32 grKg_804DAFAC;
+extern const f64 grKg_804DAFB0;
+extern const f64 grKg_804DAFB8;
+extern const f64 grKg_804DAFC0;
+extern const f32 grKg_804DAFC8;
 extern const f32 grKg_804DAFCC;
 extern const f32 grKg_804DAFD0;
+extern const f64 grKg_804DB018;
+extern const f64 grKg_804DB040;
+extern const f32 grKg_804DB048;
+extern const f64 grKg_804DB050;
 
 void grKongo_801D5490(Ground_GObj* arg0)
 {
@@ -272,8 +282,7 @@ bool grKongo_801D5774(Ground_GObj* arg)
     return 0;
 }
 
-#define DegToRad(a) ((a) * 0.017453292F)
-#define M_TAU 6.283185307179586
+#define DegToRad(a) (grKg_804DAFAC * (a))
 
 static inline void grKongo_801D577C_inline(Ground* gp, f32 angular_vel_2,
                                            bool sign)
@@ -281,7 +290,7 @@ static inline void grKongo_801D577C_inline(Ground* gp, f32 angular_vel_2,
     f32 limit = DegToRad(grKg_804D6980->unk34);
     bool compare = sign ? (angular_vel_2 < limit) : (angular_vel_2 > -limit);
     if (compare) {
-        gp->gv.kongo3.xE0 = 0.0f;
+        gp->gv.kongo3.xE0 = grKg_804DAFA0;
         gp->gv.kongo3.xD8 = gp->gv.kongo3.xD4;
     } else {
         gp->gv.kongo3.xE0 = angular_vel_2 - (sign ? limit : -limit);
@@ -303,10 +312,10 @@ static inline void compare(f32 a, f32 b, f32* c)
 static inline void tau_range(f32* a)
 {
     f32 temp = *a;
-    if (temp > M_TAU) {
-        *a = (f64) temp - M_TAU;
-    } else if (temp < -M_TAU) {
-        *a = (f64) temp + M_TAU;
+    if (temp > grKg_804DAFB0) {
+        *a = (f64) temp - grKg_804DAFB0;
+    } else if (temp < grKg_804DAFB8) {
+        *a = (f64) temp + grKg_804DAFB0;
     }
 }
 
@@ -324,40 +333,42 @@ void grKongo_801D577C(Ground_GObj* arg0)
     case 3: {
         f32 angular_vel;
         angular_vel = gp->gv.kongo3.xE0;
-        limit_angle =
-            0.5f * (angular_vel * (angular_vel / DegToRad(grKg_804D6980->unk34)));
-        if (angular_vel > 0.0f) {
+        limit_angle = grKg_804DAFA8 *
+                      (angular_vel * (angular_vel / DegToRad(grKg_804D6980->unk34)));
+        if (angular_vel > grKg_804DAFA0) {
             angle_delta = gp->gv.kongo3.xD4 - gp->gv.kongo3.xD8;
-        } else if (angular_vel < 0.0f) {
+        } else if (angular_vel < grKg_804DAFA0) {
             angle_delta = gp->gv.kongo3.xD8 - gp->gv.kongo3.xD4;
         } else {
             __assert(grKg_803E1858, 505, "0");
         }
-        if (angle_delta < 0.0f) {
-            angle_delta += M_TAU;
+        if (angle_delta < grKg_804DAFA0) {
+            angle_delta += grKg_804DAFB0;
         }
         if (!(angle_delta < limit_angle)) {
             f32 abs_vel;
             abs_vel = gp->gv.kongo3.xE0;
-            if (abs_vel < 0.0f) {
+            if (abs_vel < grKg_804DAFA0) {
                 abs_vel = -abs_vel;
             }
-            if (!(angle_delta < abs_vel)) {
-                if ((s16) gp->gv.kongo3.xC4 == 2) {
-                    gp->gv.kongo3.xC4 = 3;
-                }
-                break;
+            if (angle_delta < abs_vel) {
+                goto block_16;
             }
-        }
-        if ((s16) gp->gv.kongo3.xC4 == 3) {
-            gp->gv.kongo3.xC4 = 0;
+            if ((s16) gp->gv.kongo3.xC4 == 2) {
+                gp->gv.kongo3.xC4 = 3;
+            }
+        } else {
+        block_16:
+            if ((s16) gp->gv.kongo3.xC4 == 3) {
+                gp->gv.kongo3.xC4 = 0;
+            }
         }
         break;
     }
     case 0:
-        if (gp->gv.kongo3.xE0 > 0.0f) {
+        if (gp->gv.kongo3.xE0 > grKg_804DAFA0) {
             grKongo_801D577C_inline(gp, gp->gv.kongo3.xE0, 1);
-        } else if (gp->gv.kongo3.xE0 < 0.0f) {
+        } else if (gp->gv.kongo3.xE0 < grKg_804DAFA0) {
             grKongo_801D577C_inline(gp, gp->gv.kongo3.xE0, 0);
         }
         gp->gv.kongo2.xCC -= 1;
@@ -421,8 +432,8 @@ void grKongo_801D577C(Ground_GObj* arg0)
     } break;
     case 3:
         gp->gv.kongo2.xE8 -= grKg_804D6980->unk5C;
-        if (gp->gv.kongo2.xE8 < 0.0f) {
-            gp->gv.kongo2.xE8 = 0.0f;
+        if (gp->gv.kongo2.xE8 < grKg_804DAFA0) {
+            gp->gv.kongo2.xE8 = grKg_804DAFA0;
             gp->gv.kongo2.xCE = random_adder(
                 *(s32*) &grKg_804D6980->unk58, *(s32*) &grKg_804D6980->unk54);
             gp->gv.kongo3.xC8 = 0;
@@ -475,14 +486,14 @@ void grKongo_801D577C(Ground_GObj* arg0)
         hit.unk10 = *(u32*) &grKg_804D6980->unk78;
         hit.unk14 = *(u32*) &grKg_804D6980->unk7C;
         hit.element = *(u32*) &grKg_804D6980->unk80;
-        angle = (f32) (1.5707963267948966 + (f64) gp->gv.kongo3.xD8);
-        if (angle < 0.0f) {
-            angle = (f32) ((f64) angle + M_TAU);
-        } else if (angle > M_TAU) {
-            angle = (f32) ((f64) angle - M_TAU);
+        angle = (f32) (grKg_804DAFC0 + (f64) gp->gv.kongo3.xD8);
+        if (angle < grKg_804DAFA0) {
+            angle = (f32) ((f64) angle + grKg_804DAFB0);
+        } else if (angle > grKg_804DAFB0) {
+            angle = (f32) ((f64) angle - grKg_804DAFB0);
         }
         kept_gobj = gp->gv.kongo.u.taru.keep;
-        angle = angle * 57.29578f;
+        angle = angle * grKg_804DAFC8;
         if (kept_gobj->p_link == 8) {
             ftCo_8009EC70((Fighter_GObj*) kept_gobj, &vec, &hit, angle);
         } else if (kept_gobj->p_link == 9) {
@@ -643,8 +654,9 @@ void grKongo_801D828C(HSD_GObj* gobj)
     if (gp->gv.kongo3.xC6 != 1) {
         return;
     }
-    HSD_ASSERTMSG(1719, gp->gv.kongo.u.taru.keep,
-                  grKongo_801D828C_TaruKeepMsg());
+    gp->gv.kongo.u.taru.keep
+        ? ((void) 0)
+        : __assert(grKg_803E1858, 1719, grKongo_801D828C_TaruKeepMsg());
     if (((u8*) gp->gv.kongo.u.taru.keep)[2] == 8) {
         gp->gv.kongo3.xC6 = 0;
         gp->gv.kongo.u.taru.keep = NULL;
@@ -833,7 +845,7 @@ typedef struct _struct_grKg_803E188C_0x18 {
     /* 0x14 */ f32 unk14;
 } _struct_grKg_803E188C_0x18;
 
-static struct _struct_grKg_803E188C_0x18 grKg_803E188C[0xF] = {
+struct _struct_grKg_803E188C_0x18 grKg_803E188C[0xF] = {
     { 8, 0, NULL, 0.06981317f, 0.0f, 0.0f },
     { 9, 0, NULL, 0.0f, 0.0f, 0.0f },
     { 0xA, 0, NULL, -0.05235988f, 0.0f, 0.0f },
@@ -862,8 +874,9 @@ struct _struct_grKg_804D6984 grKg_804D6984;
 
 void grKongo_801D69B0(HSD_GObj* gobj)
 {
-    f32 rot_x;
     struct _struct_grKg_803E188C_0x18* entry;
+    HSD_JObj* jobj;
+    f32 rot_x;
     u32 i;
 
     for (entry = &grKg_803E188C[i = 0U]; i < 0xFU;
@@ -871,8 +884,9 @@ void grKongo_801D69B0(HSD_GObj* gobj)
     {
         entry->unk4 = Ground_801C3FA4(gobj, (s32) entry->unk0);
         entry->unkC = entry->unk8;
+        jobj = entry->unk4;
         rot_x = entry->unkC;
-        HSD_JObjSetRotationX(entry->unk4, rot_x);
+        HSD_JObjSetRotationX(jobj, rot_x);
     }
     grKg_804D6984.unk0 = Ground_801C3FA4(gobj, 0xB);
     grKg_804D6984.unk4 = Ground_801C3FA4(gobj, 0x21);
@@ -1112,6 +1126,7 @@ void grKongo_801D7134(HSD_GObj* gobj, s32 arg1)
     _struct_grKg_803E188C_0x18* table;
     _struct_grKg_803E188C_0x18* entry;
     HSD_JObj* jobj;
+    f64 scale;
     f32 angle;
     f32 old_angle;
     f32 angular_vel;
@@ -1124,55 +1139,56 @@ void grKongo_801D7134(HSD_GObj* gobj, s32 arg1)
     gp = gobj->user_data;
     grKongo_801D6AFC();
 
+    scale = grKg_804DB050;
     for (i = 0U; i < 15U; i++) {
-        grKg_803E188C[i].unk14 =
-            (f32) (37.8 * tanf(-grKg_803E188C[i].unkC));
+        grKg_803E188C[i].unk14 = (f32) (scale * tanf(-grKg_803E188C[i].unkC));
     }
 
     displacement =
-        grKg_803E188C[2].unkC * (((deg_to_rad * grKg_804D6980->unkA8) /
-                                  (deg_to_rad * grKg_804D6980->unk90)) -
-                                 1.0f);
-    angle = (f32) (0.7853981633974483 *
-                   (0.5 *
+        grKg_803E188C[2].unkC * (((grKg_804DAFAC * grKg_804D6980->unkA8) /
+                                  (grKg_804DAFAC * grKg_804D6980->unk90)) -
+                                 grKg_804DAFA4);
+    angle = (f32) (grKg_804DB040 *
+                   (grKg_804DB018 *
                     (f64) (((grKg_803E188C[2].unk14 - grKg_803E188C[1].unk14) /
-                            6.0f) +
+                            grKg_804DB048) +
                            ((grKg_803E188C[3].unk14 - grKg_803E188C[2].unk14) /
-                            6.0f))));
-    if (angle > (deg_to_rad * grKg_804D6980->unkAC)) {
-        angle = deg_to_rad * grKg_804D6980->unkAC;
-    } else if (angle < -(deg_to_rad * grKg_804D6980->unkAC)) {
-        angle = -(deg_to_rad * grKg_804D6980->unkAC);
+                            grKg_804DB048))));
+    if (angle > (grKg_804DAFAC * grKg_804D6980->unkAC)) {
+        angle = grKg_804DAFAC * grKg_804D6980->unkAC;
+    } else if (angle < -(grKg_804DAFAC * grKg_804D6980->unkAC)) {
+        angle = -(grKg_804DAFAC * grKg_804D6980->unkAC);
     }
     HSD_JObjSetRotationX(grKg_804D6984.unk0, displacement);
     old_angle = HSD_JObjGetRotationZ(grKg_804D6984.unk0);
     HSD_JObjSetRotationZ(grKg_804D6984.unk0, angle);
     angular_vel = angle - old_angle;
-    if (ABS(angular_vel) > (deg_to_rad * grKg_804D6980->unkB0)) {
+    if ((angular_vel < grKg_804DAFA0 ? -angular_vel : angular_vel) >
+        (grKg_804DAFAC * grKg_804D6980->unkB0)) {
         gp->gv.kongo.xC8 = -angular_vel;
     }
 
     displacement =
-        grKg_803E188C[12].unkC * (((deg_to_rad * grKg_804D6980->unkA8) /
-                                   (deg_to_rad * grKg_804D6980->unk90)) -
-                                  1.0f);
-    angle =
-        (f32) (0.7853981633974483 *
-               (0.5 *
-                (f64) (((grKg_803E188C[12].unk14 - grKg_803E188C[11].unk14) /
-                        6.0f) +
-                       ((grKg_803E188C[13].unk14 - grKg_803E188C[12].unk14) /
-                        6.0f))));
-    if (angle > (deg_to_rad * grKg_804D6980->unkAC)) {
-        angle = deg_to_rad * grKg_804D6980->unkAC;
-    } else if (angle < -(deg_to_rad * grKg_804D6980->unkAC)) {
-        angle = -(deg_to_rad * grKg_804D6980->unkAC);
+        grKg_803E188C[12].unkC * (((grKg_804DAFAC * grKg_804D6980->unkA8) /
+                                   (grKg_804DAFAC * grKg_804D6980->unk90)) -
+                                  grKg_804DAFA4);
+    angle = (f32) (grKg_804DB040 *
+                   (grKg_804DB018 *
+                    (f64) (((grKg_803E188C[12].unk14 - grKg_803E188C[11].unk14) /
+                            grKg_804DB048) +
+                           ((grKg_803E188C[13].unk14 - grKg_803E188C[12].unk14) /
+                            grKg_804DB048))));
+    if (angle > (grKg_804DAFAC * grKg_804D6980->unkAC)) {
+        angle = grKg_804DAFAC * grKg_804D6980->unkAC;
+    } else if (angle < -(grKg_804DAFAC * grKg_804D6980->unkAC)) {
+        angle = -(grKg_804DAFAC * grKg_804D6980->unkAC);
     }
     HSD_JObjSetRotationX(grKg_804D6984.unk4, displacement);
     old_angle = HSD_JObjGetRotationZ(grKg_804D6984.unk4);
     HSD_JObjSetRotationZ(grKg_804D6984.unk4, angle);
     angular_vel = angle - old_angle;
-    if (ABS(angular_vel) > (deg_to_rad * grKg_804D6980->unkB0)) {
+    if ((angular_vel < grKg_804DAFA0 ? -angular_vel : angular_vel) >
+        (grKg_804DAFAC * grKg_804D6980->unkB0)) {
         gp->gv.kongo.xD8 = -angular_vel;
     }
 
@@ -1187,11 +1203,13 @@ void grKongo_801D7134(HSD_GObj* gobj, s32 arg1)
     line_id = 0x28;
     for (i = 0; i < 15; i++) {
         temp = entry->unk14;
-        mpLib_80056758(line_id, 0.0f, temp, 0.0f, temp);
+        mpLib_80056758(line_id, grKg_804DAFA0, temp, grKg_804DAFA0, temp);
         if ((s32) i == 0) {
-            mpLib_80056758(line_id - 1, 0.0f, temp, 0.0f, temp);
+            mpLib_80056758(line_id - 1, grKg_804DAFA0, temp, grKg_804DAFA0,
+                           temp);
         } else if (i == 14) {
-            mpLib_80056758(line_id + 1, 0.0f, temp, 0.0f, temp);
+            mpLib_80056758(line_id + 1, grKg_804DAFA0, temp, grKg_804DAFA0,
+                           temp);
         }
         line_id += 2;
         entry++;
@@ -1245,7 +1263,7 @@ f32 grKongo_801D8314(void)
                                     if (temp_r3_8 < 0) {
                                         var_f31 = -3.1415927f;
                                     } else {
-                                        HSD_ASSERT(1753, 0);
+                                        __assert(grKg_803E1858, 1753, "0");
                                     }
                                 }
                             }
@@ -1815,5 +1833,15 @@ const grKg_801D651C_pair_list grKg_803B7FD4 = {
 
 const f32 grKg_804DAFA0 = 0.0f;
 const f32 grKg_804DAFA4 = 1.0f;
+const f32 grKg_804DAFA8 = 0.5f;
+const f32 grKg_804DAFAC = 0.017453292f;
+const f64 grKg_804DAFB0 = 6.283185307179586;
+const f64 grKg_804DAFB8 = -6.283185307179586;
+const f64 grKg_804DAFC0 = 1.5707963267948966;
+const f32 grKg_804DAFC8 = 57.29578f;
 const f32 grKg_804DAFCC = -99999.0f;
 const f32 grKg_804DAFD0 = 3.4028235e38f;
+const f64 grKg_804DB018 = 0.5;
+const f64 grKg_804DB040 = 0.7853981633974483;
+const f32 grKg_804DB048 = 6.0f;
+const f64 grKg_804DB050 = 37.8;
