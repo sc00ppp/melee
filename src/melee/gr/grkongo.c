@@ -99,13 +99,13 @@ static inline char* grKongo_801D828C_TaruKeepMsg(void)
 {
     return &grKg_803E1A00[0];
 }
-static const lbColl_80008D30_arg1 grKg_803B7FB0 = {
+const lbColl_80008D30_arg1 grKg_803B7FB0 = {
     1, 1, 361, 0, 0, 180, 0, 0, 0,
 };
-static const f32 grKg_804DAFA0 = 0.0f;
-static const f32 grKg_804DAFA4 = 1.0f;
-static const f32 grKg_804DAFCC = -99999.0f;
-static const f32 grKg_804DAFD0 = 3.4028235e38f;
+extern const f32 grKg_804DAFA0;
+extern const f32 grKg_804DAFA4;
+extern const f32 grKg_804DAFCC;
+extern const f32 grKg_804DAFD0;
 
 void grKongo_801D5490(Ground_GObj* arg0)
 {
@@ -701,14 +701,7 @@ typedef struct grKg_801D651C_pair_list {
     s32 terminator;
 } grKg_801D651C_pair_list;
 
-static const grKg_801D651C_pair_list grKg_803B7FD4 = {
-    {
-        { 7, 4 },
-        { 8, 5 },
-        { 9, 6 },
-    },
-    0,
-};
+extern const grKg_801D651C_pair_list grKg_803B7FD4;
 
 void grKongo_801D651C(Ground_GObj* gobj)
 {
@@ -1810,3 +1803,17 @@ bool grKongo_801D844C(Vec3* a, int b, HSD_JObj* jobj)
         return false;
     }
 }
+
+const grKg_801D651C_pair_list grKg_803B7FD4 = {
+    {
+        { 7, 4 },
+        { 8, 5 },
+        { 9, 6 },
+    },
+    0,
+};
+
+const f32 grKg_804DAFA0 = 0.0f;
+const f32 grKg_804DAFA4 = 1.0f;
+const f32 grKg_804DAFCC = -99999.0f;
+const f32 grKg_804DAFD0 = 3.4028235e38f;
