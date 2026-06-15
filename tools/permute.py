@@ -704,8 +704,80 @@ def cmd_prep(args: argparse.Namespace) -> None:
 OBJDIFF_CLI = ROOT / "build" / "tools" / "objdiff-cli.exe"
 
 
+def _attempts_path(func: str) -> Path:
+    return ROOT / "nonmatchings" / func / ".attempts.json"
+
+
+def _load_attempts(func: str) -> dict:
+    """Load .attempts.json for `func`, returning {ts: float, attempts: list}.
+
+    Returns a fresh skeleton if the file is missing or unparseable.
+    """
+    import json as _json
+    p = _attempts_path(func)
+    if not p.exists():
+        return {"ts": 0.0, "attempts": []}
+    try:
+        data = _json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return {"ts": 0.0, "attempts": []}
+        data.setdefault("ts", 0.0)
+        data.setdefault("attempts", [])
+        if not isinstance(data["attempts"], list):
+            data["attempts"] = []
+        return data
+    except (OSError, _json.JSONDecodeError):
+        return {"ts": 0.0, "attempts": []}
+
+
+def _save_attempts(func: str, data: dict) -> None:
+    import json as _json
+    p = _attempts_path(func)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        p.write_text(_json.dumps(data, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _is_unproductive(att: dict) -> bool:
+    """True if this attempt did not reduce mismatch_count (or kept it same).
+
+    Treat None mismatch_after as "didn't measurably improve" — conservative.
+    """
+    before = att.get("mismatch_before")
+    after = att.get("mismatch_after")
+    if after is None:
+        return True
+    if before is None:
+        # No baseline — count as productive only if mismatch_after < some prior recorded.
+        # Treat as unproductive since we have no evidence of improvement.
+        return False  # be lenient: first measurement doesn't count against the cap
+    return after >= before
+
+
+def cmd_reset_attempts(args: argparse.Namespace) -> None:
+    """Clear the .attempts.json counter for <func>.
+
+    Mama Claude calls this when a subagent has a genuinely new approach
+    after the 2-variant cap has fired (e.g. structural rewrite vs the
+    earlier shape-tweaking).
+    """
+    func = args.func
+    p = _attempts_path(func)
+    if not p.exists():
+        print(f"[reset-attempts] no .attempts.json for {func} (nothing to reset)")
+        return
+    try:
+        p.unlink()
+    except OSError as e:
+        sys.exit(f"[reset-attempts] failed to remove {p}: {e}")
+    print(f"[reset-attempts] cleared {rel(p).as_posix()}")
+
+
 def cmd_diff(args: argparse.Namespace) -> None:
     import json
+    import time as _time
 
     func = args.func
     c_file = find_c_file(func)
@@ -715,6 +787,49 @@ def cmd_diff(args: argparse.Namespace) -> None:
     print(f"function: {func}")
     print(f"target:   {rel_target.as_posix()}")
     print(f"base:     {rel_base.as_posix()}")
+
+    # --- Phase 2: hard 2-variant cap ----------------------------------------
+    # Track per-function attempts in nonmatchings/<func>/.attempts.json. A new
+    # "attempt" is registered only when the .c file mtime is newer than the
+    # last attempt's recorded c_mtime — re-running diff with no edits doesn't
+    # count as an attempt (it's just re-checking).
+    bypass_cap = getattr(args, "bypass_attempts_cap", False)
+    try:
+        c_mtime = c_file.stat().st_mtime
+    except OSError:
+        c_mtime = 0.0
+    state = _load_attempts(func)
+    attempts: list[dict] = state["attempts"]
+    last_c_mtime = attempts[-1].get("c_mtime", 0.0) if attempts else 0.0
+    is_new_variant = bool(attempts) and c_mtime > last_c_mtime + 1e-6
+    if not attempts:
+        # First-ever invocation: count as a new variant so we have a baseline.
+        is_new_variant = True
+
+    # If we already have 2 attempts and NONE of them was productive AND the
+    # caller is about to start a new variant — refuse.
+    if (
+        not bypass_cap
+        and is_new_variant
+        and len(attempts) >= 2
+        and all(_is_unproductive(a) for a in attempts)
+    ):
+        print()
+        print("STOP CRITERIA: 2 unproductive variants on this function.")
+        print(f"  attempts file: {rel(_attempts_path(func)).as_posix()}")
+        for i, a in enumerate(attempts, 1):
+            mb = a.get("mismatch_before")
+            ma = a.get("mismatch_after")
+            fb = a.get("fuzzy_before")
+            fa = a.get("fuzzy_after")
+            print(f"  attempt {i}: mismatch {mb}->{ma}, fuzzy {fb}->{fa}")
+        print()
+        print(f"Run `python tools/permute.py log-stuck {func} --tags=… --diagnosis=\"…\"`")
+        print(f"and exit. Reset with `python tools/permute.py reset-attempts {func}`")
+        print(f"if mama Claude has assigned a genuinely new approach (e.g. structural rewrite).")
+        print(f"Bypass once with `--bypass-attempts-cap` (use sparingly).")
+        sys.exit(2)
+    # ------------------------------------------------------------------------
 
     # By default, build only the .o (fast, ~5-10s) and show objdiff strict.
     # Subagents iterate using strict %; final verification via commit-match
@@ -761,6 +876,9 @@ def cmd_diff(args: argparse.Namespace) -> None:
         sys.exit(f"function {func} not found in target object {rel_target}")
     if base_sym is None:
         print(f"\nmatch: 0% (function not yet in base — needs an implementation in {rel(c_file).as_posix()})")
+        # Record the attempt outcome before returning
+        _phase2_record(state, attempts, is_new_variant, c_mtime, fuzzy_after=None,
+                       mismatch_after=None, func=func)
         return
 
     pct = target_sym.get("match_percent")
