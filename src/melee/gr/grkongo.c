@@ -112,10 +112,22 @@ extern const f64 grKg_804DAFC0;
 extern const f32 grKg_804DAFC8;
 extern const f32 grKg_804DAFCC;
 extern const f32 grKg_804DAFD0;
+extern const f32 grKg_804DB008;
+extern const f64 grKg_804DB010;
 extern const f64 grKg_804DB018;
+extern const f64 grKg_804DB020;
+extern const f64 grKg_804DB028;
+extern const f32 grKg_804DB030;
 extern const f64 grKg_804DB040;
 extern const f32 grKg_804DB048;
 extern const f64 grKg_804DB050;
+extern const f32 grKg_804DB068;
+extern const f32 grKg_804DB06C;
+extern const f32 grKg_804DB070;
+extern const f32 grKg_804DB074;
+extern const f32 grKg_804DB078;
+extern const f32 grKg_804DB07C;
+extern const f32 grKg_804DB080;
 
 void grKongo_801D5490(Ground_GObj* arg0)
 {
@@ -778,10 +790,10 @@ void grKongo_801D6668(Ground_GObj* arg0)
     PAD_STACK(12);
 
     gp = arg0->user_data;
-    step = 0.001F;
+    step = grKg_804DB008;
     jobj = arg0->hsd_obj;
 
-    if ((gp->gv.kongo.xCC + step) <= 1.0) {
+    if ((gp->gv.kongo.xCC + step) <= grKg_804DB010) {
         splArcLengthPoint(&sp28, gp->gv.kongo2.xC4,
                           gp->gv.kongo.xCC);
         splArcLengthPoint(&sp1C, gp->gv.kongo2.xC4,
@@ -794,19 +806,19 @@ void grKongo_801D6668(Ground_GObj* arg0)
         dz *= dz;
         dist = dx + dy;
         dist = dz + dist;
-        if (dist > 0.0F) {
+        if (dist > grKg_804DAFA0) {
             f64 guess = __frsqrte(dist);
-            guess = 0.5 * guess * (3.0 - (guess * guess * dist));
-            guess = 0.5 * guess * (3.0 - (guess * guess * dist));
-            guess = 0.5 * guess * (3.0 - (guess * guess * dist));
+            guess = grKg_804DB018 * guess * (grKg_804DB020 - (guess * guess * dist));
+            guess = grKg_804DB018 * guess * (grKg_804DB020 - (guess * guess * dist));
+            guess = grKg_804DB018 * guess * (grKg_804DB020 - (guess * guess * dist));
             length = (f32) ((f64) dist * guess);
             dist = length;
         }
-        if (dist > 0.0) {
+        if (dist > grKg_804DB028) {
             step *= grKg_804D6980->unk14 / dist;
             gp->gv.kongo.xCC += step;
-            if (gp->gv.kongo.xCC > 1.0) {
-                gp->gv.kongo.xCC = 1.0F;
+            if (gp->gv.kongo.xCC > grKg_804DB010) {
+                gp->gv.kongo.xCC = grKg_804DAFA4;
             }
         }
     }
@@ -817,7 +829,7 @@ void grKongo_801D6668(Ground_GObj* arg0)
     sp34.x = sp50.x;
     sp34.y = sp50.y;
     sp34.z = sp50.z;
-    sp34.w = 1.0f;
+    sp34.w = grKg_804DAFA4;
     HSD_JObjSetRotation(jobj, &sp34);
     if (gp->gv.kongo.xD8 < sp5C.y) {
         gp->gv.kongo.xD8 = sp5C.y;
@@ -825,11 +837,11 @@ void grKongo_801D6668(Ground_GObj* arg0)
     if (gp->gv.kongo2.xDC > sp5C.z) {
         gp->gv.kongo2.xDC = sp5C.z;
     }
-    if (((gp->gv.kongo.xD8 - sp44.y) < 5.0f) &&
-        ((gp->gv.kongo.xD8 - sp5C.y) > 5.0f))
+    if (((gp->gv.kongo.xD8 - sp44.y) < grKg_804DB030) &&
+        ((gp->gv.kongo.xD8 - sp5C.y) > grKg_804DB030))
     {
         Ground_801C5440(gp, 0, 0x5A550U);
-        Ground_801C5630(gp, 0, 1.0f - (sp5C.z / gp->gv.kongo2.xDC));
+        Ground_801C5630(gp, 0, grKg_804DAFA4 - (sp5C.z / gp->gv.kongo2.xDC));
     }
 }
 
@@ -1232,36 +1244,36 @@ f32 grKongo_801D8314(void)
     {
         s32 temp_r3_2 = var_r3 - grKg_804D6980->unk44;
         if (temp_r3_2 < 0) {
-            var_f31 = 2.3561945f;
+            var_f31 = grKg_804DB068;
         } else {
             s32 temp_r3_3 = temp_r3_2 - grKg_804D6980->unk46;
             if (temp_r3_3 < 0) {
-                var_f31 = 1.5707964f;
+                var_f31 = grKg_804DB06C;
             } else {
                 s32 temp_r3_4 = temp_r3_3 - grKg_804D6980->unk48;
                 if (temp_r3_4 < 0) {
-                    var_f31 = 0.7853982f;
+                    var_f31 = grKg_804DB070;
                 } else {
                     s32 temp_r3_5 = temp_r3_4 - grKg_804D6980->unk4A;
                     if (temp_r3_5 < 0) {
-                        var_f31 = 0.0f;
+                        var_f31 = grKg_804DAFA0;
                     } else {
                         s32 temp_r3_6 = temp_r3_5 - grKg_804D6980->unk4C;
                         if (temp_r3_6 < 0) {
-                            var_f31 = -0.7853982f;
+                            var_f31 = grKg_804DB074;
                         } else {
                             s32 temp_r3_7 = temp_r3_6 - grKg_804D6980->unk4E;
                             if (temp_r3_7 < 0) {
-                                var_f31 = -1.5707964f;
+                                var_f31 = grKg_804DB078;
                             } else {
                                 s32 temp_r3_8 =
                                     temp_r3_7 - grKg_804D6980->unk50;
                                 if (temp_r3_8 < 0) {
-                                    var_f31 = -2.3561945f;
+                                    var_f31 = grKg_804DB07C;
                                 } else {
                                     temp_r3_8 -= grKg_804D6980->unk52;
                                     if (temp_r3_8 < 0) {
-                                        var_f31 = -3.1415927f;
+                                        var_f31 = grKg_804DB080;
                                     } else {
                                         __assert(grKg_803E1858, 1753, "0");
                                     }
@@ -1841,7 +1853,19 @@ const f64 grKg_804DAFC0 = 1.5707963267948966;
 const f32 grKg_804DAFC8 = 57.29578f;
 const f32 grKg_804DAFCC = -99999.0f;
 const f32 grKg_804DAFD0 = 3.4028235e38f;
+const f32 grKg_804DB008 = 0.001f;
+const f64 grKg_804DB010 = 1.0;
 const f64 grKg_804DB018 = 0.5;
+const f64 grKg_804DB020 = 3.0;
+const f64 grKg_804DB028 = 0.0;
+const f32 grKg_804DB030 = 5.0f;
 const f64 grKg_804DB040 = 0.7853981633974483;
 const f32 grKg_804DB048 = 6.0f;
 const f64 grKg_804DB050 = 37.8;
+const f32 grKg_804DB068 = 2.3561945f;
+const f32 grKg_804DB06C = 1.5707964f;
+const f32 grKg_804DB070 = 0.7853982f;
+const f32 grKg_804DB074 = -0.7853982f;
+const f32 grKg_804DB078 = -1.5707964f;
+const f32 grKg_804DB07C = -2.3561945f;
+const f32 grKg_804DB080 = -3.1415927f;
